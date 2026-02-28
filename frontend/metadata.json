@@ -1,0 +1,7 @@
+{
+  "name": "AuditPlatform AVS/BBS",
+  "description": "Système intelligent d'audit AVS/BBS avec cartographie interactive, planification IA et suivi en temps réel.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

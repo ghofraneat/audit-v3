@@ -1,0 +1,49 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Syne:wght@400;600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Syne", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "DM Sans", sans-serif;
+
+  --color-primary: #00C853;
+  --color-secondary: #001A2C;
+  --color-accent: #00E5FF;
+  --color-warning: #FFB300;
+  --color-danger: #FF1744;
+  
+  --color-dark-bg: #0A0F1C;
+  --color-dark-surface: #111827;
+}
+
+@layer base {
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased transition-colors duration-300 font-sans;
+  }
+
+  .dark body {
+    @apply bg-dark-bg text-slate-100;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display;
+  }
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-white/80 backdrop-blur-md border border-white/20 shadow-xl;
+  }
+  
+  .dark .glass-card {
+    @apply bg-dark-surface/80 border-white/5;
+  }
+
+  .markdown-body {
+    @apply text-sm leading-relaxed;
+  }
+
+  .dark .markdown-body {
+    @apply text-slate-400;
+  }
+}
