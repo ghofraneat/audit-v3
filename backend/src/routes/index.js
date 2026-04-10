@@ -6,6 +6,7 @@ const router = express.Router();
 // Import all route modules
 const authRoutes = require('./auth.routes');
 const userRoutes = require('./user.routes');
+const auditExecutionRoutes = require('./audit_execution.routes'); // ✅ AJOUTÉ
 // const zoneRoutes = require('./zone.routes');
 // const productionLineRoutes = require('./production-line.routes');
 // const testBenchRoutes = require('./test-bench.routes');
@@ -13,7 +14,7 @@ const userRoutes = require('./user.routes');
 // const auditRoutes = require('./audit.routes');
 // const alertRoutes = require('./alert.routes');
 // const reportRoutes = require('./report.routes');
-// const chatbotRoutes = require('./chatbot.routes');
+ const chatbotRoutes = require('./chatbot.routes');
 // const dashboardRoutes = require('./dashboard.routes');
 
 /**
@@ -72,6 +73,7 @@ router.get('/', (req, res) => {
 // Mount route modules
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+router.use('/audit-execution', auditExecutionRoutes); // ✅ AJOUTÉ
 // router.use('/zones', zoneRoutes);
 // router.use('/production-lines', productionLineRoutes);
 // router.use('/test-benches', testBenchRoutes);
@@ -79,7 +81,7 @@ router.use('/users', userRoutes);
 // router.use('/audits', auditRoutes);
 // router.use('/alerts', alertRoutes);
 // router.use('/reports', reportRoutes);
-// router.use('/chatbot', chatbotRoutes);
+ router.use('/chatbot', chatbotRoutes);
 // router.use('/dashboard', dashboardRoutes);
 
 // ❌ NE PAS UTILISER CETTE SYNTAXE (cause l'erreur PathError)

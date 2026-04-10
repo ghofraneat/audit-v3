@@ -12,7 +12,9 @@ import { SuperviseurLayout } from '../layouts/SuperviseurLayout';
 import { LoginPage }           from '../pages/auth/LoginPage';
 import { RegisterRequestPage } from '../pages/auth/RegisterRequestPage';
 import { DemandeStatusPage }   from '../pages/auth/DemandeStatusPage';
-import { ChangePasswordPage }  from '../pages/auth/ChangePasswordPage'; // ← nouveau
+import { ChangePasswordPage }  from '../pages/auth/ChangePasswordPage';
+import { ForgotPasswordPage }  from '../pages/auth/ForgotPasswordPage'; // ✅
+import { ResetPasswordPage }   from '../pages/auth/ResetPasswordPage';  // ✅
 
 import { AdminDashboard }  from '../pages/admin/AdminDashboard';
 import { AdminDemandes }   from '../pages/admin/AdminDemandes';
@@ -23,11 +25,11 @@ import { Dashboard360 }       from '../pages/manager/Dashboard360';
 import { MissionsModule }     from '../pages/manager/MissionsModule';
 import { Cartographie }       from '../pages/manager/Cartographie';
 import { Planification }      from '../pages/manager/Planification';
-import { AnalyticsReporting } from '../pages/manager/AnalyticsReporting';
+//import { AnalyticsReporting } from '../pages/manager/AnalyticsReporting';
 import { AuditorTracker }     from '../pages/manager/AuditorTracker';
 import { PlanActions }        from '../pages/manager/PlanActions';
 import { Avancement }         from '../pages/manager/Avancement';
-import { Commentaires }       from '../pages/manager/Commentaires';
+import { Equipes }            from '../pages/manager/equipes';
 import { PropositionsIA }     from '../pages/manager/PropositionsIA';
 import { Rapports }           from '../pages/manager/Rapports';
 import { Historique }         from '../pages/manager/Historique';
@@ -45,9 +47,6 @@ import { SuperviseurDashboard }   from '../pages/superviseur/SuperviseurDashboar
 import { RapportsSuperviseur }    from '../pages/superviseur/RapportsSuperviseur';
 import { PlanActionsSuperviseur } from '../pages/superviseur/PlanActionsSuperviseur';
 
-// ─────────────────────────────────────────
-//  ProtectedRoute — vérifie token + rôle + must_change_password
-// ─────────────────────────────────────────
 interface ProtectedProps {
   children: React.ReactNode;
   allowedRoles?: string[];
@@ -55,23 +54,13 @@ interface ProtectedProps {
 
 const ProtectedRoute: React.FC<ProtectedProps> = ({ children, allowedRoles }) => {
   const { user, token } = useAuthStore();
-
-  // 1. Pas de token → login
   if (!token || !user) return <Navigate to="/auth/login" replace />;
-
-  // 2. Doit changer son mot de passe → page change-password
   if (user.must_change_password) return <Navigate to="/auth/change-password" replace />;
-
-  // 3. Mauvais rôle → login
   if (allowedRoles && !allowedRoles.includes(user.role))
     return <Navigate to="/auth/login" replace />;
-
   return <>{children}</>;
 };
 
-// ─────────────────────────────────────────
-//  App
-// ─────────────────────────────────────────
 export default function App() {
   const { isDarkMode } = useThemeStore();
 
@@ -86,10 +75,12 @@ export default function App() {
 
         {/* ── Auth (public) ── */}
         <Route path="/auth" element={<AuthLayout />}>
-          <Route path="login"           element={<LoginPage />} />
-          <Route path="register"        element={<RegisterRequestPage />} />
-          <Route path="status"          element={<DemandeStatusPage />} />
-          <Route path="change-password" element={<ChangePasswordPage />} /> {/* ← nouveau */}
+          <Route path="login"            element={<LoginPage />} />
+          <Route path="register"         element={<RegisterRequestPage />} />
+          <Route path="status"           element={<DemandeStatusPage />} />
+          <Route path="change-password"  element={<ChangePasswordPage />} />
+          <Route path="forgot-password"  element={<ForgotPasswordPage />} /> {/* ✅ */}
+          <Route path="reset-password"   element={<ResetPasswordPage />} />  {/* ✅ */}
         </Route>
 
         {/* ── Admin ── */}
@@ -116,11 +107,12 @@ export default function App() {
           <Route path="missions"      element={<MissionsModule />} />
           <Route path="cartographie"  element={<Cartographie />} />
           <Route path="planification" element={<Planification />} />
-          <Route path="rapports"      element={<AnalyticsReporting />} />
+          <Route path="rapports"      element={<Rapports />} />
           <Route path="tracker"       element={<AuditorTracker />} />
           <Route path="actions"       element={<PlanActions />} />
           <Route path="avancement"    element={<Avancement />} />
-          <Route path="commentaires"  element={<Commentaires />} />
+          <Route path="commentaires"  element={<Equipes />} />
+          <Route path="equipes"       element={<Equipes />} />
           <Route path="propositions"  element={<PropositionsIA />} />
           <Route path="historique"    element={<Historique />} />
           <Route path="performance"   element={<PerformanceIA />} />

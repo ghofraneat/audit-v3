@@ -4,7 +4,8 @@ import {
   MessageSquare, AlertTriangle, Loader2, ChevronDown, ChevronUp,
   Flag, Clock, User, Send, X, CheckSquare, BarChart2, Lock,
   Terminal, Upload, Trash2, Image as ImageIcon, Zap, RefreshCw,
-  Wifi, WifiOff, Activity,
+  Wifi, WifiOff, Activity, MapPin, Hash, ClipboardList, Building2,
+  QrCode,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../../lib/utils';
@@ -39,7 +40,9 @@ interface SSHResult {
 
 interface Action {
   id: number; description: string; type: string; statut: string;
-  dateLimite: string | null; responsable: string; critereRef: string | null;
+  dateLimite: string | null; responsable: string; responsableId: number | null;
+  critereRef: string | null; commentaire: string | null; photoUrls: string[];
+  isIgnored?: boolean; overdue?: boolean;
 }
 
 interface AuditData {
@@ -50,17 +53,28 @@ interface AuditData {
   observations: string; totalCriteres: number; answered: number; progress: number;
   sshCriteres: number; manuelCriteres: number;
   categories: Record<string, Critere[]>; actions: Action[];
+  missionId?: string;
+  checklistId?: number;
+  nbCriteres?: number;
+}
+
+// ── Props étendu avec sshInfo du QR ──────────────────────────
+interface SshInfo {
+  ip:       string;
+  user?:    string;
+  password?: string;
 }
 
 // ══════════════════════════════════════════════════════════════
-//  SSH CONSOLE — mini terminal par critère
+//  SSH CONSOLE
 // ══════════════════════════════════════════════════════════════
 const SSHConsole: React.FC<{
   critere:  Critere;
   auditId:  number;
+  sshInfo?: SshInfo | null;
   readonly: boolean;
   onResult: (res: SSHResult) => void;
-}> = ({ critere, auditId, readonly, onResult }) => {
+}> = ({ critere, auditId, sshInfo, readonly, onResult }) => {
   const [running,  setRunning]  = useState(false);
   const [result,   setResult]   = useState<SSHResult | null>(
     critere.sshOutput ? {
@@ -86,8 +100,13 @@ const SSHConsole: React.FC<{
     setRunning(true);
     setResult(null);
     try {
+      const body: Record<string, any> = {};
+      if (sshInfo?.ip)       body.host     = sshInfo.ip;
+      if (sshInfo?.user)     body.username = sshInfo.user;
+      if (sshInfo?.password) body.password = sshInfo.password;
+
       const { data } = await api.post<SSHResult>(
-        `/planification/audit/${auditId}/critere/${critere.id}/ssh-run`, {}
+        `/planification/audit/${auditId}/critere/${critere.id}/ssh-run`, body
       );
       setResult(data);
       onResult(data);
@@ -106,7 +125,6 @@ const SSHConsole: React.FC<{
 
   return (
     <div className="mt-2 rounded-xl overflow-hidden border border-violet-500/20 bg-slate-950">
-      {/* Barre top console */}
       <div className="flex items-center justify-between px-3 py-2 bg-slate-900 border-b border-violet-500/15">
         <div className="flex items-center gap-2">
           <div className="flex gap-1">
@@ -119,6 +137,11 @@ const SSHConsole: React.FC<{
             <Terminal className="w-2.5 h-2.5" />
             {showCmd ? 'masquer cmd' : 'voir cmd'}
           </button>
+          {sshInfo?.ip && (
+            <span className="text-[9px] font-mono text-violet-400/60 flex items-center gap-1">
+              <QrCode className="w-2.5 h-2.5" />{sshInfo.ip}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           {result && (
@@ -146,8 +169,6 @@ const SSHConsole: React.FC<{
           )}
         </div>
       </div>
-
-      {/* Commande */}
       <AnimatePresence>
         {showCmd && critere.sshCommand && (
           <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }}
@@ -164,8 +185,6 @@ const SSHConsole: React.FC<{
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Output */}
       <div ref={outputRef} className="px-3 py-2.5 min-h-[48px] max-h-36 overflow-y-auto">
         {running && (
           <div className="flex items-center gap-2 text-violet-400 font-mono text-[10px]">
@@ -173,16 +192,13 @@ const SSHConsole: React.FC<{
             <span className="animate-pulse">Connexion SSH en cours...</span>
           </div>
         )}
-
         {!running && !result && (
           <p className="text-[10px] text-slate-600 font-mono">
             {readonly ? '— aucune exécution —' : 'Cliquez Exécuter SSH pour lancer la vérification automatique'}
           </p>
         )}
-
         {result && (
           <div className="space-y-1">
-            {/* Résultat auto-détection */}
             {result.autoReponse && (
               <div className={cn('flex items-center gap-2 mb-2 px-2 py-1 rounded-lg text-[10px] font-bold',
                 result.autoReponse === 'CONFORME'
@@ -197,7 +213,6 @@ const SSHConsole: React.FC<{
                 {result.sshExpected && <span className="ml-1 font-normal opacity-70">(attendu: {result.sshExpected})</span>}
               </div>
             )}
-            {/* Output brut */}
             <div className="font-mono text-[10px] leading-relaxed whitespace-pre-wrap break-all"
               style={{ color: result.success ? '#86efac' : '#fca5a5' }}>
               {result.output || <span className="text-slate-600">(sortie vide)</span>}
@@ -291,24 +306,25 @@ const PhotoUpload: React.FC<{
 //  CRITERE ROW
 // ══════════════════════════════════════════════════════════════
 const CritereRow: React.FC<{
-  critere:  Critere;
-  auditId:  number;
-  auditeurs: { id: number; name: string }[];
-  onUpdate:  (id: number, reponse: Reponse, commentaire: string, photoUrls?: string[]) => void;
+  critere:       Critere;
+  auditId:       number;
+  sshInfo?:      SshInfo | null;
+  auditeurs:     { id: number; name: string }[];
+  onUpdate:      (id: number, reponse: Reponse, commentaire: string, photoUrls?: string[]) => void;
   onActionAdded: () => void;
-  readonly:  boolean;
-}> = ({ critere, auditId, auditeurs, onUpdate, onActionAdded, readonly }) => {
-  const [saving,        setSaving]       = useState(false);
-  const [showComment,   setShowComment]  = useState(!!critere.commentaire);
-  const [showAction,    setShowAction]   = useState(false);
-  const [showPhotos,    setShowPhotos]   = useState(false);
-  const [showSSH,       setShowSSH]      = useState(false);
-  const [commentaire,   setCommentaire]  = useState(critere.commentaire || '');
-  const [localReponse,  setLocalReponse] = useState<Reponse>(critere.reponse);
-  const [photoUrls,     setPhotoUrls]    = useState<string[]>(critere.photoUrls || []);
-  const [actionForm,    setActionForm]   = useState({ description: '', responsable_id: '', date_limite: '', type: 'CORRECTIVE' });
-  const [savingAction,  setSavingAction] = useState(false);
-  const [actionFeedback,setActionFeedback] = useState('');
+  readonly:      boolean;
+}> = ({ critere, auditId, sshInfo, auditeurs, onUpdate, onActionAdded, readonly }) => {
+  const [saving,         setSaving]        = useState(false);
+  const [showComment,    setShowComment]   = useState(!!critere.commentaire);
+  const [showAction,     setShowAction]    = useState(false);
+  const [showPhotos,     setShowPhotos]    = useState(false);
+  const [showSSH,        setShowSSH]       = useState(false);
+  const [commentaire,    setCommentaire]   = useState(critere.commentaire || '');
+  const [localReponse,   setLocalReponse]  = useState<Reponse>(critere.reponse);
+  const [photoUrls,      setPhotoUrls]     = useState<string[]>(critere.photoUrls || []);
+  const [actionForm,     setActionForm]    = useState({ description: '', responsable_id: '', date_limite: '', type: 'CORRECTIVE' });
+  const [savingAction,   setSavingAction]  = useState(false);
+  const [actionFeedback, setActionFeedback] = useState('');
 
   const isSSH = critere.modeVerification === 'SSH';
 
@@ -370,15 +386,12 @@ const CritereRow: React.FC<{
   return (
     <div className={cn('transition-all rounded-xl mb-2 overflow-hidden', rowBg)}>
       <div className="px-4 py-3.5 flex items-start gap-3">
-        {/* Coeff + SSH badge */}
         <div className="flex flex-col items-center gap-1 shrink-0 w-10 pt-0.5">
           <span className="text-[9px] font-mono font-bold text-slate-400">×{critere.coefficient}</span>
           {isSSH && (
             <span className="px-1 py-0.5 bg-violet-500/15 text-violet-400 rounded text-[7px] font-black">SSH</span>
           )}
         </div>
-
-        {/* Libellé + contrôles */}
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-slate-800 dark:text-slate-200 leading-relaxed">
             {critere.libelle}
@@ -386,30 +399,22 @@ const CritereRow: React.FC<{
           {critere.instruction && (
             <p className="text-[10px] text-slate-400 italic mt-0.5">{critere.instruction}</p>
           )}
-
-          {/* SSH Console intégrée */}
+          {/* SSH Console — visible si SSH et (déjà exécuté OU ouvert manuellement) */}
           {isSSH && (showSSH || critere.sshOutput) && (
             <SSHConsole
-              critere={critere} auditId={auditId}
-              readonly={readonly} onResult={handleSSHResult}
+              critere={critere}
+              auditId={auditId}
+              sshInfo={sshInfo}
+              readonly={readonly}
+              onResult={handleSSHResult}
             />
           )}
-
-          {/* Bouton ouvrir SSH console */}
           {isSSH && !showSSH && !critere.sshOutput && (
             <button onClick={() => setShowSSH(true)}
               className="mt-1.5 flex items-center gap-1.5 text-[10px] text-violet-400 hover:text-violet-300 font-bold transition-all">
               <Terminal className="w-3 h-3" />Ouvrir console SSH
             </button>
           )}
-          {isSSH && showSSH && critere.sshOutput && (
-            <button onClick={() => setShowSSH(false)}
-              className="mt-1 text-[9px] text-slate-500 hover:text-slate-400 transition-all">
-              masquer console
-            </button>
-          )}
-
-          {/* Commentaire */}
           {showComment && !readonly && (
             <div className="mt-2 flex gap-2">
               <input value={commentaire} onChange={e => setCommentaire(e.target.value)} onBlur={handleSaveComment}
@@ -423,27 +428,20 @@ const CritereRow: React.FC<{
               💬 {critere.commentaire}
             </div>
           )}
-
-          {/* Photos */}
           {showPhotos && (
-            <PhotoUpload
-              auditId={auditId} critereId={critere.id}
+            <PhotoUpload auditId={auditId} critereId={critere.id}
               existingUrls={photoUrls} readonly={readonly}
               onUploaded={urls => { setPhotoUrls(urls); onUpdate(critere.id, localReponse, commentaire, urls); }}
             />
           )}
-
           {actionFeedback && (
             <span className={cn('text-[10px] font-bold mt-1 block', actionFeedback.startsWith('✅') ? 'text-emerald-400' : 'text-rose-400')}>
               {actionFeedback}
             </span>
           )}
         </div>
-
-        {/* Boutons réponse */}
         {!readonly && (
           <div className="flex items-center gap-1 shrink-0">
-            {/* Si SSH: bouton console en premier */}
             {isSSH && (
               <button onClick={() => setShowSSH(v => !v)}
                 className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border',
@@ -454,8 +452,6 @@ const CritereRow: React.FC<{
                 <Terminal className="w-4 h-4" />
               </button>
             )}
-
-            {/* Conforme */}
             <button onClick={() => handleReponse('CONFORME')} disabled={saving}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border',
                 localReponse === 'CONFORME'
@@ -464,8 +460,6 @@ const CritereRow: React.FC<{
               )} title="Conforme">
               <CheckCircle2 className="w-4 h-4" />
             </button>
-
-            {/* Non conforme */}
             <button onClick={() => handleReponse('NON_CONFORME')} disabled={saving}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border',
                 localReponse === 'NON_CONFORME'
@@ -474,8 +468,6 @@ const CritereRow: React.FC<{
               )} title="Non conforme">
               <XCircle className="w-4 h-4" />
             </button>
-
-            {/* N/A */}
             <button onClick={() => handleReponse('NA')} disabled={saving}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border text-[9px] font-black',
                 localReponse === 'NA'
@@ -484,8 +476,6 @@ const CritereRow: React.FC<{
               )} title="N/A">
               N/A
             </button>
-
-            {/* Commentaire */}
             <button onClick={() => setShowComment(v => !v)}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border',
                 showComment
@@ -494,8 +484,6 @@ const CritereRow: React.FC<{
               )} title="Commentaire">
               <MessageSquare className="w-4 h-4" />
             </button>
-
-            {/* Photo */}
             <button onClick={() => setShowPhotos(v => !v)}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
                 photoUrls.length > 0
@@ -509,8 +497,6 @@ const CritereRow: React.FC<{
                 </span>
               )}
             </button>
-
-            {/* Action */}
             <button onClick={() => setShowAction(v => !v)}
               className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
                 critere.nbActions > 0
@@ -526,47 +512,30 @@ const CritereRow: React.FC<{
             </button>
           </div>
         )}
-
-        {/* Readonly badge */}
         {readonly && localReponse && (
           <span className={cn('px-2 py-1 rounded-lg text-[9px] font-black uppercase border shrink-0',
-            localReponse === 'CONFORME'   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+            localReponse === 'CONFORME'       ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
             : localReponse === 'NON_CONFORME' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20'
             : 'bg-slate-500/10 text-slate-400 border-slate-500/20')}>
             {localReponse === 'CONFORME' ? '✓ OK' : localReponse === 'NON_CONFORME' ? '✗ NOK' : 'N/A'}
           </span>
         )}
       </div>
-
-      {/* Formulaire action */}
       {showAction && !readonly && (
         <div className="mx-4 mb-3 p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl space-y-3">
           <div className="text-[10px] font-bold text-amber-400 uppercase tracking-widest flex items-center gap-2">
-            <Flag className="w-3 h-3" />Action corrective / préventive
+            <Flag className="w-3 h-3" />Signaler une action
           </div>
+          <p className="text-[9px] text-slate-400 italic">Le manager examinera cette action et l'affectera à un responsable.</p>
           <textarea value={actionForm.description} onChange={e => setActionForm(p => ({ ...p, description: e.target.value }))}
-            rows={2} placeholder="Description..."
+            rows={3} placeholder="Décrivez l'action à réaliser..."
             className="w-full px-3 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs outline-none focus:border-amber-400 dark:text-slate-200 resize-none" />
-          <div className="grid grid-cols-3 gap-3">
-            <select value={actionForm.type} onChange={e => setActionForm(p => ({ ...p, type: e.target.value }))}
-              className="px-3 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs outline-none focus:border-amber-400 dark:text-slate-200">
-              <option value="CORRECTIVE">Corrective</option>
-              <option value="PREVENTIVE">Préventive</option>
-            </select>
-            <select value={actionForm.responsable_id} onChange={e => setActionForm(p => ({ ...p, responsable_id: e.target.value }))}
-              className="px-3 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs outline-none focus:border-amber-400 dark:text-slate-200">
-              <option value="">Responsable...</option>
-              {auditeurs.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-            <input type="date" value={actionForm.date_limite} onChange={e => setActionForm(p => ({ ...p, date_limite: e.target.value }))}
-              className="px-3 py-2 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs outline-none focus:border-amber-400 dark:text-slate-200" />
-          </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setShowAction(false)} className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-600">Annuler</button>
-            <button onClick={handleAddAction} disabled={savingAction}
+            <button onClick={handleAddAction} disabled={savingAction || !actionForm.description.trim()}
               className="flex items-center gap-1.5 px-4 py-1.5 bg-amber-500 text-white rounded-xl text-xs font-bold hover:bg-amber-600 transition-all disabled:opacity-60">
               {savingAction ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
-              Créer
+              Signaler
             </button>
           </div>
         </div>
@@ -581,19 +550,22 @@ const CritereRow: React.FC<{
 export const AuditExecution: React.FC<{
   planifId: number;
   onBack:   () => void;
-}> = ({ planifId, onBack }) => {
-  const [data,        setData]        = useState<AuditData | null>(null);
-  const [loading,     setLoading]     = useState(true);
-  const [launching,   setLaunching]   = useState(false);
-  const [cloturer,    setCloturer]    = useState(false);
-  const [runningAll,  setRunningAll]  = useState(false);
-  const [obsText,     setObsText]     = useState('');
-  const [showCloture, setShowCloture] = useState(false);
-  const [error,       setError]       = useState('');
-  const [openCats,    setOpenCats]    = useState<Record<string, boolean>>({});
-  const [activeTab,   setActiveTab]   = useState<'all' | 'manuel' | 'ssh'>('all');
+  sshInfo?: SshInfo | null;   // ← reçu depuis QR scan
+}> = ({ planifId, onBack, sshInfo }) => {
+  const [data,         setData]        = useState<AuditData | null>(null);
+  const [loading,      setLoading]     = useState(true);
+  const [launching,    setLaunching]   = useState(false);
+  const [cloturer,     setCloturer]    = useState(false);
+  const [runningAll,   setRunningAll]  = useState(false);
+  const [obsText,      setObsText]     = useState('');
+  const [showCloture,  setShowCloture] = useState(false);
+  const [error,        setError]       = useState('');
+  const [openCats,     setOpenCats]    = useState<Record<string, boolean>>({});
+  const [activeTab,    setActiveTab]   = useState<'all' | 'manuel' | 'ssh'>('all');
   const [sshRunResult, setSSHRunResult] = useState<{ total: number; ok: number; nok: number; errors: number } | null>(null);
-  const [auditeurs,   setAuditeurs]   = useState<{ id: number; name: string }[]>([]);
+  const [auditeurs,    setAuditeurs]   = useState<{ id: number; name: string }[]>([]);
+  // Bannière SSH auto
+  const [sshAutoStatus, setSSHAutoStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
 
   const load = useCallback(async () => {
     try {
@@ -603,23 +575,65 @@ export const AuditExecution: React.FC<{
       const cats: Record<string, boolean> = {};
       Object.keys(res.categories).forEach(c => { cats[c] = true; });
       setOpenCats(cats);
-    } catch { setError('Impossible de charger l\'audit.'); }
+    } catch { setError("Impossible de charger l'audit."); }
     finally { setLoading(false); }
   }, [planifId]);
 
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    api.get('/users/dropdown?role=AUDITEUR,MANAGER').then(r => {
-      const list: any[] = r.data?.users ?? [];
-      setAuditeurs(list.map((u: any) => ({ id: u.id, name: u.name })));
+    api.get('/users?role=AUDITEUR').then(r => {
+      if (r.data?.users) setAuditeurs(r.data.users.map((u: any) => ({ id: u.id, name: u.name })));
     }).catch(() => {});
   }, []);
+
+  // ── SSH AUTO au lancement si sshInfo fourni depuis QR ────────
+  useEffect(() => {
+    if (!sshInfo?.ip || !data?.auditId || data.auditStatut !== 'EN_COURS') return;
+
+    const sshCriteres = Object.values(data.categories).flat().filter(c => c.modeVerification === 'SSH');
+    if (sshCriteres.length === 0) return;
+
+    // Lancer SSH automatiquement 1 seule fois
+    const runAuto = async () => {
+      setSSHAutoStatus('running');
+      try {
+        const body: Record<string, any> = {
+          host:     sshInfo.ip,
+          username: sshInfo.user || 'auditeur',
+        };
+        if (sshInfo.password) body.password = sshInfo.password;
+
+        const { data: res } = await api.post(
+          `/planification/audit/${data.auditId}/ssh-run-all`,
+          body
+        );
+        setSSHRunResult({
+          total:  res.resultats?.length || 0,
+          ok:     res.resultats?.filter((r: any) => r.conforme).length || 0,
+          nok:    res.resultats?.filter((r: any) => !r.conforme).length || 0,
+          errors: 0,
+        });
+        setSSHAutoStatus('done');
+        await load(); // recharger les résultats
+      } catch (e: any) {
+        setSSHAutoStatus('error');
+        setError(e.response?.data?.message || 'Erreur SSH automatique.');
+      }
+    };
+
+    // Délai court pour laisser l'UI s'afficher d'abord
+    const timer = setTimeout(runAuto, 800);
+    return () => clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.auditId, data?.auditStatut, sshInfo]);
 
   const handleLancer = async () => {
     setLaunching(true);
     try {
-      await api.post(`/planification/${planifId}/lancer`);
+      const body: Record<string, any> = {};
+      if (sshInfo?.password) body.ssh_password = sshInfo.password;
+      await api.post(`/planification/${planifId}/lancer`, body);
       await load();
     } catch (e: any) { setError(e.response?.data?.message || 'Erreur.'); }
     finally { setLaunching(false); }
@@ -636,15 +650,24 @@ export const AuditExecution: React.FC<{
     finally { setCloturer(false); }
   };
 
-  // Exécuter tous les critères SSH d'un coup
   const handleRunAllSSH = async () => {
     if (!data?.auditId) return;
     setRunningAll(true);
     setSSHRunResult(null);
     try {
-      const { data: res } = await api.post(`/planification/audit/${data.auditId}/ssh-run-all`);
-      setSSHRunResult({ total: res.total, ok: res.ok, nok: res.nok, errors: res.errors });
-      await load(); // Recharger pour voir les résultats
+      const body: Record<string, any> = {};
+      if (sshInfo?.ip)       body.host     = sshInfo.ip;
+      if (sshInfo?.user)     body.username = sshInfo.user;
+      if (sshInfo?.password) body.password = sshInfo.password;
+
+      const { data: res } = await api.post(`/planification/audit/${data.auditId}/ssh-run-all`, body);
+      setSSHRunResult({
+        total:  res.resultats?.length || 0,
+        ok:     res.resultats?.filter((r: any) => r.conforme).length || 0,
+        nok:    res.resultats?.filter((r: any) => !r.conforme).length || 0,
+        errors: 0,
+      });
+      await load();
     } catch (e: any) {
       setError(e.response?.data?.message || 'Erreur exécution SSH.');
     } finally { setRunningAll(false); }
@@ -687,7 +710,6 @@ export const AuditExecution: React.FC<{
   const sshCount    = Object.values(data.categories).flat().filter(c => c.modeVerification === 'SSH').length;
   const sshAnswered = Object.values(data.categories).flat().filter(c => c.modeVerification === 'SSH' && c.reponse !== null).length;
 
-  // Filtrer critères par onglet
   const filteredCats: Record<string, Critere[]> = {};
   Object.entries(data.categories).forEach(([cat, criteres]) => {
     const filtered = criteres.filter(c => {
@@ -700,69 +722,185 @@ export const AuditExecution: React.FC<{
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex items-start gap-4">
-        <button onClick={onBack} className="p-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-400 hover:text-primary hover:border-primary transition-all shrink-0 mt-1">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div className="flex-1">
-          <h2 className="text-2xl font-display font-black text-slate-900 dark:text-white">{data.checklistName}</h2>
-          <div className="flex flex-wrap items-center gap-3 mt-1">
-            <span className="text-xs text-slate-400">{data.zone} · {data.equipement}</span>
-            <span className="text-xs text-slate-400">·</span>
-            <span className="text-xs text-slate-400">Auditeur: <span className="font-bold text-slate-300">{data.auditeur}</span></span>
-            <span className="px-2 py-0.5 bg-primary/10 text-primary rounded-full text-xs font-bold uppercase">{data.typeAudit}</span>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          {notStarted && (
-            <button onClick={handleLancer} disabled={launching}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-60">
-              {launching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-              Lancer l'audit
-            </button>
-          )}
-          {isActive && sshCount > 0 && (
-            <button onClick={handleRunAllSSH} disabled={runningAll}
-              className="flex items-center gap-2 px-4 py-2.5 bg-violet-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-violet-500/20 hover:bg-violet-600 transition-all disabled:opacity-60">
-              {runningAll
-                ? <><Activity className="w-4 h-4 animate-pulse" />SSH en cours...</>
-                : <><Zap className="w-4 h-4" />Tout SSH ({sshCount})</>
-              }
-            </button>
-          )}
-          {isActive && (
-            <button onClick={() => setShowCloture(true)}
-              className="flex items-center gap-2 px-5 py-2.5 bg-emerald-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-emerald-500/20 hover:bg-emerald-600 transition-all">
-              <Lock className="w-4 h-4" />Clôturer
-            </button>
-          )}
-          {isClosed && (
-            <span className="flex items-center gap-2 px-4 py-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl text-sm font-bold">
-              <CheckSquare className="w-4 h-4" />Clôturé — <span className={scoreColor}>{data.score}%</span>
-            </span>
-          )}
+      {/* ══ HEADER ══ */}
+      <div className="bg-white dark:bg-dark-surface border border-slate-100 dark:border-white/8 rounded-3xl p-6">
+        <div className="flex items-start gap-4">
+          <button onClick={onBack}
+            className="p-2.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-400 hover:text-primary hover:border-primary transition-all shrink-0 mt-1">
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-3 flex-wrap mb-2">
+              <h2 className="text-xl font-display font-black text-slate-900 dark:text-white">
+                {data.checklistName}
+              </h2>
+              {/* Badge QR / SSH connecté */}
+              {sshInfo?.ip && (
+                <span className="flex items-center gap-1.5 px-2.5 py-1 bg-violet-500/10 text-violet-400 border border-violet-500/20 rounded-full text-[10px] font-bold">
+                  <QrCode className="w-3 h-3" />{sshInfo.ip}
+                  {sshAutoStatus === 'running' && <Loader2 className="w-3 h-3 animate-spin" />}
+                  {sshAutoStatus === 'done' && <CheckCircle2 className="w-3 h-3 text-emerald-400" />}
+                </span>
+              )}
+              {isClosed && (
+                <span className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-bold">
+                  <CheckSquare className="w-3 h-3" />Clôturé — <span className={scoreColor}>{data.score}%</span>
+                </span>
+              )}
+              {isActive && (
+                <span className="flex items-center gap-1.5 px-3 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-xs font-bold">
+                  <Activity className="w-3 h-3" />En cours
+                </span>
+              )}
+              {notStarted && (
+                <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-full text-xs font-bold">
+                  <Clock className="w-3 h-3" />Non démarré
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <Hash className="w-3.5 h-3.5 text-primary shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">ID Audit</div>
+                  <div className="text-xs font-black text-slate-700 dark:text-slate-200 font-mono">#{data.auditId || planifId}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Zone</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{data.zone || 'N/A'}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <Building2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Équipement</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{data.equipement || data.ligne || 'N/A'}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <ClipboardList className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Checklist</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{data.checklistName}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Auditeur</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">{data.auditeur}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <Flag className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Type</div>
+                  <div className="text-xs font-bold text-primary uppercase">{data.typeAudit}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <CheckSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Critères</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200">{data.totalCriteres} critères</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
+                <BarChart2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div>
+                  <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Seuil</div>
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200">{data.passingThreshold}%</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            {notStarted && (
+              <button onClick={handleLancer} disabled={launching}
+                className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white rounded-xl text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-60">
+                {launching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
+                Lancer l'audit
+              </button>
+            )}
+            {isActive && sshCount > 0 && (
+              <button onClick={handleRunAllSSH} disabled={runningAll || sshAutoStatus === 'running'}
+                className="flex items-center gap-2 px-4 py-2.5 bg-violet-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-violet-500/20 hover:bg-violet-600 transition-all disabled:opacity-60">
+                {runningAll || sshAutoStatus === 'running'
+                  ? <><Activity className="w-4 h-4 animate-pulse" />SSH en cours...</>
+                  : <><Zap className="w-4 h-4" />Tout SSH ({sshCount})</>
+                }
+              </button>
+            )}
+            {isActive && (
+              <button onClick={() => setShowCloture(true)}
+                className="flex items-center gap-2 px-5 py-2.5 bg-emerald-500 text-white rounded-xl text-sm font-bold shadow-lg shadow-emerald-500/20 hover:bg-emerald-600 transition-all">
+                <Lock className="w-4 h-4" />Clôturer
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Résultat "Tout SSH" */}
+      {/* Bannière SSH auto en cours */}
       <AnimatePresence>
-        {sshRunResult && (
-          <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+        {sshAutoStatus === 'running' && (
+          <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
+            className="flex items-center gap-3 p-4 bg-violet-500/10 border border-violet-500/20 rounded-2xl">
+            <Activity className="w-5 h-5 text-violet-400 animate-pulse shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-violet-300">Exécution SSH automatique en cours...</p>
+              <p className="text-[10px] text-violet-400/60">
+                {sshInfo?.ip} — Les critères SSH se remplissent automatiquement
+              </p>
+            </div>
+          </motion.div>
+        )}
+        {sshAutoStatus === 'done' && sshRunResult && (
+          <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
+            className="flex items-center gap-4 p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-2xl">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-bold text-emerald-300">SSH automatique terminé</p>
+              <p className="text-[10px] text-slate-400">
+                {sshRunResult.ok} conformes · {sshRunResult.nok} non conformes sur {sshRunResult.total} critères
+              </p>
+            </div>
+            <button onClick={() => setSSHAutoStatus('idle')} className="text-slate-500 hover:text-slate-300">
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+        {sshAutoStatus === 'error' && (
+          <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
+            className="flex items-center gap-3 p-4 bg-rose-500/5 border border-rose-500/20 rounded-2xl">
+            <WifiOff className="w-5 h-5 text-rose-400 shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-bold text-rose-300">SSH automatique échoué</p>
+              <p className="text-[10px] text-rose-400/70">Vérifiez la connexion SSH ou saisissez les réponses manuellement.</p>
+            </div>
+            <button onClick={() => { setSSHAutoStatus('idle'); setError(''); }} className="text-slate-500 hover:text-slate-300">
+              <X className="w-4 h-4" />
+            </button>
+          </motion.div>
+        )}
+        {/* Résultat SSH global manuel */}
+        {sshRunResult && sshAutoStatus === 'idle' && (
+          <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
             className="flex items-center gap-4 p-4 bg-violet-500/10 border border-violet-500/20 rounded-2xl">
             <Zap className="w-5 h-5 text-violet-400 shrink-0" />
-            <div className="flex-1 text-sm font-bold text-violet-300">
-              Exécution SSH terminée — {sshRunResult.total} critères
-            </div>
+            <div className="flex-1 text-sm font-bold text-violet-300">SSH terminé — {sshRunResult.total} critères</div>
             <div className="flex items-center gap-3 text-xs font-bold">
               <span className="text-emerald-400">✓ {sshRunResult.ok} conformes</span>
               <span className="text-rose-400">✗ {sshRunResult.nok} non conformes</span>
-              {sshRunResult.errors > 0 && <span className="text-amber-400">⚠ {sshRunResult.errors} erreurs</span>}
             </div>
-            <button onClick={() => setSSHRunResult(null)} className="text-slate-500 hover:text-slate-400">
-              <X className="w-4 h-4" />
-            </button>
+            <button onClick={() => setSSHRunResult(null)} className="text-slate-500 hover:text-slate-400"><X className="w-4 h-4" /></button>
           </motion.div>
         )}
       </AnimatePresence>
@@ -770,11 +908,11 @@ export const AuditExecution: React.FC<{
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
-          { label: 'Critères',    value: data.totalCriteres,                   color: 'text-slate-300' },
+          { label: 'Critères',    value: data.totalCriteres,                       color: 'text-slate-300' },
           { label: 'Répondus',    value: `${data.answered}/${data.totalCriteres}`, color: 'text-primary' },
-          { label: '✓ Conformes', value: data.checksOk,                         color: 'text-emerald-400' },
-          { label: '✗ Non conf.', value: data.checksNok,                        color: 'text-rose-400' },
-          { label: '⚡ SSH',       value: `${sshAnswered}/${sshCount}`,           color: 'text-violet-400' },
+          { label: '✓ Conformes', value: data.checksOk,                            color: 'text-emerald-400' },
+          { label: '✗ Non conf.', value: data.checksNok,                           color: 'text-rose-400' },
+          { label: '⚡ SSH',       value: `${sshAnswered}/${sshCount}`,             color: 'text-violet-400' },
         ].map((k, i) => (
           <div key={i} className="bg-white dark:bg-dark-surface border border-slate-100 dark:border-white/5 rounded-2xl p-4 text-center">
             <div className={cn('text-xl font-black font-display', k.color)}>{k.value}</div>
@@ -812,35 +950,13 @@ export const AuditExecution: React.FC<{
         </div>
       )}
 
-      {/* Actions */}
-      {data.actions.length > 0 && (
-        <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4">
-          <div className="text-[10px] font-bold text-amber-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-            <Flag className="w-3 h-3" />{data.actions.length} action(s) créée(s)
-          </div>
-          <div className="space-y-2">
-            {data.actions.map(a => (
-              <div key={a.id} className="flex items-start gap-3 text-xs">
-                <span className={cn('px-2 py-0.5 rounded text-[8px] font-black uppercase shrink-0',
-                  a.type === 'CORRECTIVE' ? 'bg-rose-500/10 text-rose-400' : 'bg-emerald-500/10 text-emerald-400')}>
-                  {a.type}
-                </span>
-                <span className="text-slate-600 dark:text-slate-400 flex-1">{a.description}</span>
-                {a.responsable && <span className="text-slate-400 shrink-0 flex items-center gap-1"><User className="w-3 h-3" />{a.responsable}</span>}
-                {a.dateLimite && <span className="text-slate-400 shrink-0 flex items-center gap-1"><Clock className="w-3 h-3" />{a.dateLimite}</span>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Onglets */}
+      {/* Filtres SSH / Manuel */}
       {sshCount > 0 && (
         <div className="flex bg-white dark:bg-dark-surface p-1 rounded-2xl border border-slate-100 dark:border-white/5 w-fit gap-1">
           {[
-            { id: 'all',    label: 'Tous',             count: data.totalCriteres },
-            { id: 'manuel', label: '🙋 Manuel',         count: data.manuelCriteres },
-            { id: 'ssh',    label: '⚡ SSH / Auto',     count: sshCount },
+            { id: 'all',    label: 'Tous',         count: data.totalCriteres },
+            { id: 'manuel', label: '🙋 Manuel',     count: data.manuelCriteres },
+            { id: 'ssh',    label: '⚡ SSH / Auto', count: sshCount },
           ].map(tab => (
             <button key={tab.id} onClick={() => setActiveTab(tab.id as any)}
               className={cn('flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all',
@@ -864,8 +980,7 @@ export const AuditExecution: React.FC<{
 
         return (
           <div key={categorie} className="bg-white dark:bg-dark-surface border border-slate-100 dark:border-white/5 rounded-3xl overflow-hidden">
-            <button
-              onClick={() => setOpenCats(p => ({ ...p, [categorie]: !isOpen }))}
+            <button onClick={() => setOpenCats(p => ({ ...p, [categorie]: !isOpen }))}
               className="w-full px-6 py-4 flex items-center justify-between bg-slate-50 dark:bg-white/3 hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
               <div className="flex items-center gap-3">
                 <span className="text-xs font-black text-slate-700 dark:text-slate-200 uppercase tracking-widest">{categorie}</span>
@@ -882,14 +997,18 @@ export const AuditExecution: React.FC<{
                 {isOpen ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
               </div>
             </button>
-
             {isOpen && (
               <div className="px-3 py-3">
                 {criteres.map(c => (
                   <CritereRow
-                    key={c.id} critere={c} auditId={data.auditId!}
-                    auditeurs={auditeurs} onUpdate={handleUpdate}
-                    onActionAdded={load} readonly={!isActive || isClosed}
+                    key={c.id}
+                    critere={c}
+                    auditId={data.auditId!}
+                    sshInfo={sshInfo}
+                    auditeurs={auditeurs}
+                    onUpdate={handleUpdate}
+                    onActionAdded={load}
+                    readonly={!isActive || isClosed}
                   />
                 ))}
               </div>
@@ -907,6 +1026,14 @@ export const AuditExecution: React.FC<{
               <button onClick={() => setShowCloture(false)} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5" /></button>
             </div>
             <div className="p-4 bg-slate-50 dark:bg-white/5 rounded-2xl space-y-2">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400">ID Audit</span>
+                <span className="font-black text-primary font-mono">#{data.auditId}</span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400">Zone</span>
+                <span className="font-bold text-slate-700 dark:text-slate-300">{data.zone}</span>
+              </div>
               <div className="flex justify-between text-xs">
                 <span className="text-slate-400">Répondus</span>
                 <span className="font-bold text-slate-700 dark:text-slate-300">{data.answered}/{data.totalCriteres}</span>

@@ -3,6 +3,8 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Sidebar } from '../components/shared/Sidebar';
 import { Topbar } from '../components/shared/Topbar';
 import { Calendar, ClipboardList, CheckSquare, History, BarChart3, MessageSquare } from 'lucide-react';
+import { ChatbotWidget } from '../components/shared/ChatbotWidget';
+
 
 export const AuditeurLayout: React.FC = () => {
   const location = useLocation();
@@ -36,6 +38,8 @@ export const AuditeurLayout: React.FC = () => {
           </div>
         </main>
       </div>
+      
+       <ChatbotWidget />
     </div>
   );
 };

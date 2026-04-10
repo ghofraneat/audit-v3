@@ -119,7 +119,7 @@ export const LoginPage: React.FC = () => {
             <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary" />
             <span className="text-xs text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-300 transition-colors">Se souvenir de moi</span>
           </label>
-          <button type="button" className="text-xs font-bold text-primary hover:text-accent">Oublié ?</button>
+          <button type="button" onClick={() => navigate('/auth/forgot-password')} className="text-xs font-bold text-primary hover:text-accent">Oublié ?</button>
         </div>
 
         <button
