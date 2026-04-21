@@ -667,3 +667,4 @@ export const Equipes = () => {
 };
 
 export default Equipes;
+

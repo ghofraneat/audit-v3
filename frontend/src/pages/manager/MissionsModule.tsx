@@ -34,7 +34,6 @@ interface Mission {
 
 interface QRData { ip: string; type?: string; user?: string; token?: string; planifId?: number; }
 
-// ✅ SshInfo partagé entre MissionsModule et AuditExecution
 interface SshInfo { ip: string; user?: string; password?: string; }
 
 interface Action {
@@ -81,6 +80,14 @@ function isAuditToday(dateStr: string): boolean {
   return dateStr.slice(0, 10) === todayStr;
 }
 
+// ✅ NOUVEAU : vérifie si la date de l'audit est passée (strictement avant aujourd'hui)
+function isAuditPast(dateStr: string): boolean {
+  if (!dateStr) return false;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const auditDate = new Date(dateStr + 'T00:00:00');
+  return auditDate < today;
+}
+
 function getAuditBlockReason(dateStr: string): string {
   if (!dateStr) return 'Date invalide.';
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -123,6 +130,9 @@ function daysUntilDeadline(dateLimite: string | null): number | null {
   return Math.ceil((deadline.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
+// ══════════════════════════════════════════════════════════════
+// BLOCKED TOOLTIP
+// ══════════════════════════════════════════════════════════════
 const BlockedTooltip: React.FC<{ reason: string; children: React.ReactNode }> = ({ reason, children }) => {
   const [show, setShow] = useState(false);
   return (
@@ -149,7 +159,7 @@ const BlockedTooltip: React.FC<{ reason: string; children: React.ReactNode }> = 
 };
 
 // ══════════════════════════════════════════════════════════════
-// ✅ BADGE SSH STATUS — indique si SSH est connecté ou non
+// SSH STATUS BADGE
 // ══════════════════════════════════════════════════════════════
 const SSHStatusBadge: React.FC<{ sshInfo: SshInfo | null; sshHost?: string }> = ({ sshInfo, sshHost }) => {
   const ip = sshInfo?.ip || sshHost;
@@ -168,7 +178,164 @@ const SSHStatusBadge: React.FC<{ sshInfo: SshInfo | null; sshHost?: string }> = 
   );
 };
 
+// ══════════════════════════════════════════════════════════════
+// LAUNCH MODE MODAL
+// ══════════════════════════════════════════════════════════════
+const LaunchModeModal: React.FC<{
+  mission: Mission;
+  onClose: () => void;
+  onDirect: () => void;
+  onSSH: () => void;
+}> = ({ mission, onClose, onDirect, onSSH }) => {
+  const [mode, setMode] = useState<'direct' | 'ssh'>('direct');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
+      >
+        <div className="px-6 py-5 border-b border-slate-100 dark:border-white/8 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+              <Play className="w-4 h-4 text-emerald-500" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">Lancer l'audit</h3>
+              <p className="text-[10px] text-slate-400">{mission.equipement} — {mission.zone}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/8 rounded-xl transition-all">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div className="flex items-start gap-2 p-3 bg-indigo-500/5 border border-indigo-500/15 rounded-xl">
+            <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Choisissez le mode de lancement.{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-300">Sans SSH</span> : checklist manuelle sur place.{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-300">Avec SSH</span> : inspection automatique de la machine cible.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => setMode('direct')}
+              className={cn(
+                'p-4 rounded-2xl border-2 text-left transition-all',
+                mode === 'direct'
+                  ? 'bg-emerald-500/10 border-emerald-500/60'
+                  : 'bg-slate-50 dark:bg-white/3 border-slate-200 dark:border-white/10 hover:border-emerald-500/30'
+              )}
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center">
+                  <Play className="w-5 h-5 text-emerald-500" />
+                </div>
+                <div className={cn(
+                  'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all',
+                  mode === 'direct' ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 dark:border-white/20'
+                )}>
+                  {mode === 'direct' && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                </div>
+              </div>
+              <div className={cn('text-xs font-black mb-1 transition-colors', mode === 'direct' ? 'text-emerald-500' : 'text-slate-700 dark:text-slate-300')}>
+                Sans SSH
+              </div>
+              <div className="text-[9px] text-slate-400 leading-relaxed mb-2">
+                Audit manuel — remplissez la checklist manuellement sur place
+              </div>
+              <span className={cn(
+                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8px] font-black border',
+                mode === 'direct'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-500'
+                  : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400'
+              )}>
+                ⚡ RAPIDE
+              </span>
+            </button>
+
+            <button
+              onClick={() => setMode('ssh')}
+              className={cn(
+                'p-4 rounded-2xl border-2 text-left transition-all',
+                mode === 'ssh'
+                  ? 'bg-violet-500/10 border-violet-500/60'
+                  : 'bg-slate-50 dark:bg-white/3 border-slate-200 dark:border-white/10 hover:border-violet-500/30'
+              )}
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-500/15 flex items-center justify-center">
+                  <Terminal className="w-5 h-5 text-violet-500" />
+                </div>
+                <div className={cn(
+                  'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all',
+                  mode === 'ssh' ? 'bg-violet-500 border-violet-500' : 'border-slate-300 dark:border-white/20'
+                )}>
+                  {mode === 'ssh' && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                </div>
+              </div>
+              <div className={cn('text-xs font-black mb-1 transition-colors', mode === 'ssh' ? 'text-violet-500' : 'text-slate-700 dark:text-slate-300')}>
+                Avec SSH
+              </div>
+              <div className="text-[9px] text-slate-400 leading-relaxed mb-2">
+                Connexion à la machine pour inspection automatique
+              </div>
+              <span className={cn(
+                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8px] font-black border',
+                mode === 'ssh'
+                  ? 'bg-violet-500/15 border-violet-500/30 text-violet-500'
+                  : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400'
+              )}>
+                🔌 AUTOMATIQUE
+              </span>
+            </button>
+          </div>
+
+          {mode === 'ssh' && mission.sshHost && (
+            <div className="flex items-center gap-2 p-3 bg-emerald-500/5 border border-emerald-500/15 rounded-xl">
+              <Wifi className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <p className="text-[10px] text-emerald-500 font-bold">
+                IP déjà configurée : <span className="font-mono">{mission.sshHost}</span>
+              </p>
+            </div>
+          )}
+
+          <div className="flex gap-3 pt-1">
+            <button
+              onClick={onClose}
+              className="flex-1 py-2.5 bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-white/8 transition-all"
+            >
+              Annuler
+            </button>
+            <button
+              onClick={() => { mode === 'direct' ? onDirect() : onSSH(); }}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90',
+                mode === 'direct'
+                  ? 'bg-emerald-500 shadow-emerald-500/20'
+                  : 'bg-violet-500 shadow-violet-500/20'
+              )}
+            >
+              {mode === 'direct'
+                ? <><Play className="w-3.5 h-3.5" />Lancer directement</>
+                : <><Terminal className="w-3.5 h-3.5" />Configurer SSH & Lancer</>
+              }
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+// ══════════════════════════════════════════════════════════════
 // QR SCANNER MODAL
+// ══════════════════════════════════════════════════════════════
 const QRScannerModal: React.FC<{ onScanned: (d: QRData) => void; onClose: () => void }> = ({ onScanned, onClose }) => {
   const videoRef  = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -344,6 +511,9 @@ const QRScannerModal: React.FC<{ onScanned: (d: QRData) => void; onClose: () => 
   );
 };
 
+// ══════════════════════════════════════════════════════════════
+// SSH CONNECT MODAL
+// ══════════════════════════════════════════════════════════════
 const SSHConnectModal: React.FC<{
   mission: Mission; qrData: QRData | null;
   onClose: () => void; onConnected: (sshInfo: SshInfo) => void;
@@ -417,7 +587,6 @@ const SSHConnectModal: React.FC<{
           <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/8 rounded-xl transition-all"><X className="w-4 h-4" /></button>
         </div>
         <div className="p-6 space-y-4">
-          {/* ✅ Badge SSH statut dans la modal */}
           <div className={cn('flex items-center gap-2 p-3 rounded-xl border text-[11px] font-bold',
             ip ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-500' : 'bg-amber-500/5 border-amber-500/15 text-amber-400')}>
             {ip ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
@@ -467,6 +636,9 @@ const SSHConnectModal: React.FC<{
   );
 };
 
+// ══════════════════════════════════════════════════════════════
+// FILTER BADGE & PANEL
+// ══════════════════════════════════════════════════════════════
 const FilterBadge: React.FC<{ label: string; value: string; onRemove: () => void }> = ({ label: lbl, value, onRemove }) => (
   <span className="flex items-center gap-1.5 px-2.5 py-1 bg-primary/10 text-primary border border-primary/20 rounded-full text-[9px] font-bold">
     <span className="text-primary/60">{lbl}:</span>{value}
@@ -480,54 +652,97 @@ const FilterPanel: React.FC<{
   onChange: (k: string, v: string) => void;
   onClose: () => void;
 }> = ({ filters, options, onChange, onClose }) => (
-  <motion.div
-    initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
-    className="absolute top-full mt-2 left-0 z-40 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl shadow-xl p-5 space-y-4"
-  >
-    <div className="flex items-center justify-between">
-      <span className={cn(label, 'text-slate-700 dark:text-slate-200')}>Filtres</span>
-      <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"><X className="w-3.5 h-3.5" /></button>
-    </div>
-    <div className="space-y-1.5">
-      <span className={cn(label, 'text-slate-400 flex items-center gap-1.5')}><CheckCircle2 className="w-3 h-3" />Statut</span>
-      <div className="grid grid-cols-2 gap-1.5">
-        {options.statuts.map(s => (
-          <button key={s} onClick={() => onChange('statut', filters.statut === s ? '' : s)}
-            className={cn('px-3 py-1.5 rounded-xl text-[10px] font-bold border transition-all text-left',
-              filters.statut === s ? 'bg-primary text-white border-primary' : 'border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:border-primary/50')}>
-            {s}
-          </button>
-        ))}
+  // ✅ fixed: panel fixed en haut à droite, fond blanc forcé, texte lisible
+  <div className="fixed inset-0 z-50 flex items-start justify-end p-4 pt-20 pointer-events-none">
+    <motion.div
+      initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 16 }}
+      className="pointer-events-auto w-80 bg-white border border-slate-200 rounded-2xl shadow-2xl p-5 space-y-4"
+      style={{ color: '#1e293b' }}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[9px] font-black uppercase tracking-widest text-slate-700">Filtres</span>
+        <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 transition-colors"><X className="w-3.5 h-3.5" /></button>
       </div>
-    </div>
-    <div className="space-y-1.5">
-      <span className={cn(label, 'text-slate-400 flex items-center gap-1.5')}><Building2 className="w-3 h-3" />Zone</span>
-      <select value={filters.zone} onChange={e => onChange('zone', e.target.value)} className={cn(inputCls, 'text-xs py-2')}>
-        <option value="">Toutes les zones</option>
-        {options.zones.map(z => <option key={z} value={z}>{z}</option>)}
-      </select>
-    </div>
-    <div className="space-y-1.5">
-      <span className={cn(label, 'text-slate-400 flex items-center gap-1.5')}><Tag className="w-3 h-3" />Type d'audit</span>
-      <select value={filters.typeAudit} onChange={e => onChange('typeAudit', e.target.value)} className={cn(inputCls, 'text-xs py-2')}>
-        <option value="">Tous les types</option>
-        {options.types.map(t => <option key={t} value={t}>{t}</option>)}
-      </select>
-    </div>
-    <div className="space-y-1.5">
-      <span className={cn(label, 'text-slate-400 flex items-center gap-1.5')}><Calendar className="w-3 h-3" />Période</span>
-      <div className="grid grid-cols-2 gap-2">
-        <input type="date" value={filters.dateFrom} onChange={e => onChange('dateFrom', e.target.value)} className={cn(inputCls, 'text-[10px] py-2')} />
-        <input type="date" value={filters.dateTo}   onChange={e => onChange('dateTo',   e.target.value)} className={cn(inputCls, 'text-[10px] py-2')} />
+
+      {/* Statut */}
+      <div className="space-y-1.5">
+        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
+          <CheckCircle2 className="w-3 h-3" />Statut
+        </span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {options.statuts.map(s => (
+            <button key={s} onClick={() => onChange('statut', filters.statut === s ? '' : s)}
+              className={cn(
+                'px-3 py-1.5 rounded-xl text-[10px] font-bold border transition-all text-left',
+                filters.statut === s
+                  ? 'bg-primary text-white border-primary'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-primary/50 hover:bg-slate-100'
+              )}>
+              {s}
+            </button>
+          ))}
+        </div>
       </div>
-    </div>
-    <button onClick={() => { onChange('statut',''); onChange('zone',''); onChange('typeAudit',''); onChange('dateFrom',''); onChange('dateTo',''); }}
-      className="w-full py-2 text-[10px] font-bold text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-xl transition-all">
-      Réinitialiser les filtres
-    </button>
-  </motion.div>
+
+      {/* Zone */}
+      <div className="space-y-1.5">
+        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
+          <Building2 className="w-3 h-3" />Zone
+        </span>
+        <select
+          value={filters.zone}
+          onChange={e => onChange('zone', e.target.value)}
+          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:border-primary transition-colors"
+          style={{ color: '#1e293b', backgroundColor: '#f8fafc' }}
+        >
+          <option value="">Toutes les zones</option>
+          {options.zones.map(z => <option key={z} value={z} style={{ color: '#1e293b' }}>{z}</option>)}
+        </select>
+      </div>
+
+      {/* Type */}
+      <div className="space-y-1.5">
+        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
+          <Tag className="w-3 h-3" />Type d'audit
+        </span>
+        <select
+          value={filters.typeAudit}
+          onChange={e => onChange('typeAudit', e.target.value)}
+          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-primary transition-colors"
+          style={{ color: '#1e293b', backgroundColor: '#f8fafc' }}
+        >
+          <option value="" style={{ color: '#1e293b' }}>Tous les types</option>
+          {options.types.map(t => <option key={t} value={t} style={{ color: '#1e293b' }}>{t}</option>)}
+        </select>
+      </div>
+
+      {/* Période */}
+      <div className="space-y-1.5">
+        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
+          <Calendar className="w-3 h-3" />Période
+        </span>
+        <div className="grid grid-cols-2 gap-2">
+          <input type="date" value={filters.dateFrom} onChange={e => onChange('dateFrom', e.target.value)}
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[10px] text-slate-800 outline-none focus:border-primary"
+            style={{ color: '#1e293b' }} />
+          <input type="date" value={filters.dateTo} onChange={e => onChange('dateTo', e.target.value)}
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[10px] text-slate-800 outline-none focus:border-primary"
+            style={{ color: '#1e293b' }} />
+        </div>
+      </div>
+
+      <button
+        onClick={() => { onChange('statut',''); onChange('zone',''); onChange('typeAudit',''); onChange('dateFrom',''); onChange('dateTo',''); }}
+        className="w-full py-2 text-[10px] font-bold text-rose-500 hover:bg-rose-50 rounded-xl transition-all border border-rose-100">
+        Réinitialiser les filtres
+      </button>
+    </motion.div>
+  </div>
 );
 
+// ══════════════════════════════════════════════════════════════
+// EXPORT PANEL
+// ══════════════════════════════════════════════════════════════
 const ExportPanel: React.FC<{
   filters: { statut: string; zone: string; typeAudit: string; dateFrom: string; dateTo: string };
   onClose: () => void;
@@ -573,6 +788,9 @@ const ExportPanel: React.FC<{
   );
 };
 
+// ══════════════════════════════════════════════════════════════
+// ACTION CARD
+// ══════════════════════════════════════════════════════════════
 const ActionCard: React.FC<{ action: Action; currentUserId: number | null; onUpdated: () => void }> = ({ action: a, currentUserId, onUpdated }) => {
   const [expanded,    setExpanded]    = useState(a.statut !== 'CLOTUREE');
   const [commentaire, setCommentaire] = useState(a.commentaire || '');
@@ -754,6 +972,9 @@ const ActionCard: React.FC<{ action: Action; currentUserId: number | null; onUpd
   );
 };
 
+// ══════════════════════════════════════════════════════════════
+// MES ACTIONS
+// ══════════════════════════════════════════════════════════════
 const MesActions: React.FC<{ currentUserId: number | null }> = ({ currentUserId }) => {
   const [actions, setActions] = useState<Action[]>([]);
   const [loading, setLoading] = useState(true);
@@ -816,30 +1037,171 @@ const MesActions: React.FC<{ currentUserId: number | null }> = ({ currentUserId 
     </div>
   );
 };
+// ══════════════════════════════════════════════════════════════
+// HELPER : déterminer si une mission est accessible (lecture ou édition)
+// ══════════════════════════════════════════════════════════════
+function getMissionAccessibility(m: Mission): {
+  canAccess: boolean;
+  readOnly: boolean;
+  canLaunch: boolean;
+  isPast: boolean;
+  isTermine: boolean;
+  isEnCours: boolean;
+  isPlanifie: boolean;
+} {
+  const statutNorm = normalizeStatut(m.statut);
+  const isEnCours  = statutNorm === 'En cours';
+  const isPlanifie = statutNorm === 'Planifié';
+  const isTermine  = statutNorm === 'Terminé' || statutNorm === 'Annulé' || statutNorm === 'Alerte';
+  const canLaunch  = isAuditToday(m.date);
+  const isPast     = isAuditPast(m.date);
+
+  // Accès en lecture seule : terminé, annulé, alerte, ou planifié avec date passée
+  const readOnly   = isTermine || (isPlanifie && isPast);
+  // Accès complet : en cours, ou planifié aujourd'hui
+  const canAccess  = isEnCours || canLaunch || readOnly;
+
+  return { canAccess, readOnly, canLaunch, isPast, isTermine, isEnCours, isPlanifie };
+}
+// ══════════════════════════════════════════════════════════════
+// KANBAN VIEW — extrait en dehors du composant principal pour éviter
+// la recréation à chaque render (bug : missions toujours vides)
+// ══════════════════════════════════════════════════════════════
+const KanbanView: React.FC<{
+  missions: Mission[];
+  onLaunch: (m: Mission) => void;
+  onOpenQR: (m: Mission, e: React.MouseEvent) => void;
+}> = ({ missions, onLaunch, onOpenQR }) => {
+  const cols = [
+    { id: 'Planifié', label: 'Planifié', color: 'bg-amber-400'   },
+    { id: 'En cours', label: 'En cours', color: 'bg-primary'     },
+    { id: 'Alerte',   label: 'Alerte',   color: 'bg-rose-400'    },
+    { id: 'Terminé',  label: 'Clôturé',  color: 'bg-emerald-500' },
+  ];
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 min-h-[500px]">
+      {cols.map(col => {
+        // ✅ normalizeStatut convertit EN_COURS→En cours, TERMINE→Terminé etc.
+        const colMissions = missions.filter(m => {
+          const norm = normalizeStatut(m.statut);
+          // La colonne "Terminé" affiche aussi Annulé
+          if (col.id === 'Terminé') return norm === 'Terminé' || norm === 'Annulé';
+          return norm === col.id;
+        });
+        return (
+          <div key={col.id} className="flex flex-col gap-3">
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-2">
+                <div className={cn('w-2 h-2 rounded-full', col.color)} />
+                <span className={cn(label, 'text-slate-400')}>{col.label}</span>
+              </div>
+              <span className={cn(label, 'text-slate-400 normal-case font-bold font-mono')}>{colMissions.length}</span>
+            </div>
+            <div className="flex-1 bg-slate-50 dark:bg-white/2 rounded-3xl p-3 border border-slate-100 dark:border-white/5 space-y-3 min-h-32">
+              {colMissions.map(m => {
+                const { canAccess, readOnly, canLaunch, isPlanifie } = getMissionAccessibility(m);
+                const blockReason = isPlanifie && !canLaunch && !readOnly ? getAuditBlockReason(m.date) : '';
+                const isToday     = isAuditToday(m.date);
+                const statutNorm  = normalizeStatut(m.statut);
+
+                return (
+                  <motion.div key={m.id} layout
+                    onClick={() => canAccess ? onLaunch(m) : undefined}
+                    className={cn(
+                      card, 'p-4 transition-all group',
+                      canAccess ? 'cursor-pointer hover:border-primary/30 hover:shadow-md' : 'cursor-default opacity-60',
+                      isToday && isPlanifie && 'ring-1 ring-emerald-400/30 border-emerald-400/20',
+                      readOnly && 'opacity-80',
+                    )}>
+                    <div className="flex justify-between items-start mb-2.5">
+                      <span className={cn('px-2 py-0.5 rounded-lg text-[8px] font-black uppercase border', typeColors[m.typeAudit] || 'bg-slate-500/10 text-slate-400 border-slate-500/20')}>{m.typeAudit}</span>
+                      <div className="flex items-center gap-1">
+                        {readOnly && (
+                          <span className="px-1.5 py-0.5 bg-slate-500/10 border border-slate-500/20 text-slate-400 text-[7px] font-black rounded-md flex items-center gap-0.5">
+                            <Eye className="w-2.5 h-2.5" />Lecture
+                          </span>
+                        )}
+                        {isToday && isPlanifie && <span className="px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[7px] font-black rounded-md">Aujourd'hui</span>}
+                        {m.score !== null && <span className={cn('text-xs font-black font-mono', m.score >= m.passingThreshold ? 'text-emerald-400' : 'text-rose-400')}>{m.score}%</span>}
+                      </div>
+                    </div>
+                    <h4 className={cn('text-sm font-bold text-slate-900 dark:text-white mb-2 line-clamp-2', canAccess && 'group-hover:text-primary transition-all')}>{m.title || m.zone}</h4>
+                    <div className="flex items-center gap-1 text-[10px] text-slate-400 mb-2">
+                      <MapPin className="w-3 h-3 text-primary" />{m.zone}
+                    </div>
+                    <div className="mb-2">
+                      <SSHStatusBadge sshInfo={null} sshHost={m.sshHost} />
+                    </div>
+                    <div className="pt-2.5 border-t border-slate-50 dark:border-white/5 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-6 h-6 rounded-lg bg-primary/10 flex items-center justify-center text-[9px] font-black text-primary">{m.auditeur.charAt(0).toUpperCase()}</div>
+                        <span className="text-[10px] text-slate-500">{m.auditeur}</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={e => onOpenQR(m, e)} title="Scanner QR / SSH"
+                          className="p-1.5 rounded-lg bg-violet-500/10 text-violet-400 hover:bg-violet-500/20 transition-all relative">
+                          <QrCode className="w-3 h-3" />
+                          {m.sshHost && <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-emerald-400 rounded-full" />}
+                        </button>
+                        {readOnly && (
+                          <button onClick={e => { e.stopPropagation(); onLaunch(m); }}
+                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10 transition-all" title="Voir l'audit (lecture seule)">
+                            <Eye className="w-3 h-3" />
+                          </button>
+                        )}
+                        {isPlanifie && !readOnly && (
+                          canLaunch ? (
+                            <button onClick={e => { e.stopPropagation(); onLaunch(m); }}
+                              className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Lancer l'audit">
+                              <Play className="w-3 h-3" />
+                            </button>
+                          ) : (
+                            <BlockedTooltip reason={blockReason}>
+                              <button disabled className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-300 dark:text-slate-600 cursor-not-allowed"><Lock className="w-3 h-3" /></button>
+                            </BlockedTooltip>
+                          )
+                        )}
+                        <span className="text-[10px] font-mono text-slate-400">{m.date}</span>
+                      </div>
+                    </div>
+                  </motion.div>
+                );
+              })}
+              {colMissions.length === 0 && <div className="flex items-center justify-center h-24 text-[10px] text-slate-300 dark:text-slate-600 italic">Aucune mission</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 
 // ══════════════════════════════════════════════════════════════
 // COMPOSANT PRINCIPAL
 // ══════════════════════════════════════════════════════════════
 export const MissionsModule: React.FC = () => {
-  const [activeTab,      setActiveTab]      = useState<'missions' | 'actions'>('missions');
-  const [view,           setView]           = useState<'list' | 'kanban'>('list');
-  const [search,         setSearch]         = useState('');
-  const [page,           setPage]           = useState(1);
-  const [data,           setData]           = useState<{ missions: Mission[]; total: number; pages: number; filterOptions: FilterOptions } | null>(null);
-  const [loading,        setLoading]        = useState(true);
-  const [error,          setError]          = useState('');
-  const [selectedId,     setSelectedId]     = useState<number | null>(null);
-  const [deleting,       setDeleting]       = useState<number | null>(null);
-  const [showFilter,     setShowFilter]     = useState(false);
-  const [showExport,     setShowExport]     = useState(false);
-  const [showQRScanner,  setShowQRScanner]  = useState(false);
-  const [showSSHModal,   setShowSSHModal]   = useState(false);
-  const [qrMission,      setQrMission]      = useState<Mission | null>(null);
-  const [qrData,         setQrData]         = useState<QRData | null>(null);
-  // ✅ sshInfo global — passé à AuditExecution pour le SSH auto
-  const [activeSshInfo,  setActiveSshInfo]  = useState<SshInfo | null>(null);
-  const [currentUserId,  setCurrentUserId]  = useState<number | null>(null);
-  const [myActionsCount, setMyActionsCount] = useState(0);
+  const [activeTab,       setActiveTab]       = useState<'missions' | 'actions'>('missions');
+  const [view,            setView]            = useState<'list' | 'kanban'>('list');
+  const [search,          setSearch]          = useState('');
+  const [page,            setPage]            = useState(1);
+  const [data,            setData]            = useState<{ missions: Mission[]; total: number; pages: number; filterOptions: FilterOptions } | null>(null);
+  const [loading,         setLoading]         = useState(true);
+  const [error,           setError]           = useState('');
+  const [selectedId,      setSelectedId]      = useState<number | null>(null);
+  const [readOnlyMode,    setReadOnlyMode]     = useState(false);
+  const [deleting,        setDeleting]        = useState<number | null>(null);
+  const [showFilter,      setShowFilter]      = useState(false);
+  const [showExport,      setShowExport]      = useState(false);
+  const [showQRScanner,   setShowQRScanner]   = useState(false);
+  const [showSSHModal,    setShowSSHModal]    = useState(false);
+  const [showLaunchModal, setShowLaunchModal] = useState(false);
+  const [launchTarget,    setLaunchTarget]    = useState<Mission | null>(null);
+  const [qrMission,       setQrMission]       = useState<Mission | null>(null);
+  const [qrData,          setQrData]          = useState<QRData | null>(null);
+  const [activeSshInfo,   setActiveSshInfo]   = useState<SshInfo | null>(null);
+  const [currentUserId,   setCurrentUserId]   = useState<number | null>(null);
+  const [myActionsCount,  setMyActionsCount]  = useState(0);
   const filterRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
   const [filters, setFilters] = useState({ statut: '', zone: '', typeAudit: '', dateFrom: '', dateTo: '' });
@@ -855,11 +1217,17 @@ export const MissionsModule: React.FC = () => {
     }).catch(() => {});
   }, []);
 
+  const [allMissions,   setAllMissions]   = useState<Mission[]>([]);
+
   const fetchMissions = useCallback(async () => {
     setLoading(true);
     try {
+      // Vue liste : paginée (10 par page)
       const { data: res } = await api.get('/missions', { params: { search, page, limit: 10, ...filters } });
       setData(res);
+      // Vue kanban : toutes les missions sans limite (ignore pagination et filtre statut pour tout voir)
+      const { data: all } = await api.get('/missions', { params: { search, limit: 500, zone: filters.zone, typeAudit: filters.typeAudit, dateFrom: filters.dateFrom, dateTo: filters.dateTo } });
+      setAllMissions(all.missions || []);
     } catch { setError('Impossible de charger les missions.'); }
     finally { setLoading(false); }
   }, [search, page, filters]);
@@ -885,24 +1253,33 @@ export const MissionsModule: React.FC = () => {
     finally { setDeleting(null); }
   };
 
-  // ✅ CORRIGÉ : ouvre SSH modal si pas d'IP configurée, sinon lance directement
+  // ✅ CORRIGÉ : gère accès lecture seule pour audits terminés/passés
   const handleLaunchMission = (m: Mission) => {
-    const statutNorm = normalizeStatut(m.statut);
-    if (statutNorm === 'En cours') {
-      // Audit déjà en cours — si ssh_host dispo en base, l'utiliser
+    const { canAccess, readOnly, isEnCours, isTermine, isPast } = getMissionAccessibility(m);
+
+    if (!canAccess) return;
+
+    // Audit en cours → accès direct avec SSH si configuré
+    if (isEnCours) {
       if (m.sshHost) setActiveSshInfo({ ip: m.sshHost, user: m.sshUser || 'auditeur' });
+      setReadOnlyMode(false);
       setSelectedId(m.id);
       return;
     }
-    if (!isAuditToday(m.date)) return;
 
-    // ✅ Ouvrir modal SSH pour configurer l'IP avant de lancer
-    setQrMission(m);
-    setQrData(null);
-    setShowSSHModal(true);
+    // ✅ Audit terminé, annulé, ou planifié avec date passée → lecture seule
+    if (readOnly) {
+      setActiveSshInfo(null);
+      setReadOnlyMode(true);
+      setSelectedId(m.id);
+      return;
+    }
+
+    // Planifié aujourd'hui → modal de lancement
+    setLaunchTarget(m);
+    setShowLaunchModal(true);
   };
 
-  // QR handlers
   const handleOpenQR = (m: Mission, e: React.MouseEvent) => {
     e.stopPropagation();
     setQrMission(m); setQrData(null); setShowQRScanner(true);
@@ -912,120 +1289,34 @@ export const MissionsModule: React.FC = () => {
     setQrData(data); setShowQRScanner(false); setShowSSHModal(true);
   };
 
-  // ✅ CORRIGÉ : sauvegarder sshInfo et le passer à AuditExecution
   const handleSSHConfirmed = async (sshInfo: SshInfo) => {
     setShowSSHModal(false);
-    setActiveSshInfo(sshInfo); // ✅ stocké globalement
+    setActiveSshInfo(sshInfo);
 
     if (qrMission) {
-      // Sauvegarder l'IP en base sur l'équipement
       if (qrMission.equipementId && sshInfo.ip) {
         try { await api.patch(`/equipements/${qrMission.equipementId}/ssh`, { ssh_host: sshInfo.ip, ssh_user: sshInfo.user }); } catch {}
       }
+      setReadOnlyMode(false);
       setSelectedId(qrMission.id);
     }
     setQrData(null);
     fetchMissions();
   };
 
-  // ✅ CORRIGÉ : passer sshInfo à AuditExecution
   if (selectedId !== null) {
     return (
       <AuditExecution
         planifId={selectedId}
-        onBack={() => { setSelectedId(null); setActiveSshInfo(null); setQrMission(null); fetchMissions(); }}
+        onBack={() => { setSelectedId(null); setActiveSshInfo(null); setQrMission(null); setReadOnlyMode(false); fetchMissions(); }}
         sshInfo={activeSshInfo}
+        readOnly={readOnlyMode}
       />
     );
   }
 
   const missions      = data?.missions || [];
   const filterOptions = data?.filterOptions || { zones: [], types: [], statuts: ['Planifié', 'En cours', 'Terminé', 'Alerte', 'Annulé'] };
-
-  const KanbanView = () => {
-    const cols = [
-      { id: 'Planifié', label: 'Planifié', color: 'bg-amber-400'   },
-      { id: 'En cours', label: 'En cours', color: 'bg-primary'     },
-      { id: 'Alerte',   label: 'Alerte',   color: 'bg-rose-400'    },
-      { id: 'Terminé',  label: 'Clôturé',  color: 'bg-emerald-500' },
-    ];
-    return (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 min-h-[500px]">
-        {cols.map(col => {
-          const colMissions = missions.filter(m => normalizeStatut(m.statut) === col.id);
-          return (
-            <div key={col.id} className="flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <div className={cn('w-2 h-2 rounded-full', col.color)} />
-                  <span className={cn(label, 'text-slate-400')}>{col.label}</span>
-                </div>
-                <span className={cn(label, 'text-slate-400 normal-case font-bold font-mono')}>{colMissions.length}</span>
-              </div>
-              <div className="flex-1 bg-slate-50 dark:bg-white/2 rounded-3xl p-3 border border-slate-100 dark:border-white/5 space-y-3 min-h-32">
-                {colMissions.map(m => {
-                  const statutNorm  = normalizeStatut(m.statut);
-                  const isPlanifie  = statutNorm === 'Planifié';
-                  const isEnCours   = statutNorm === 'En cours';
-                  const canLaunch   = isAuditToday(m.date);
-                  const blockReason = isPlanifie && !canLaunch ? getAuditBlockReason(m.date) : '';
-                  const isToday     = isAuditToday(m.date);
-                  return (
-                    <motion.div key={m.id} layout
-                      onClick={() => (isEnCours || canLaunch) ? handleLaunchMission(m) : undefined}
-                      className={cn(card, 'p-4 transition-all group', (isEnCours || canLaunch) ? 'cursor-pointer hover:border-primary/30 hover:shadow-md' : 'cursor-default opacity-80', isToday && isPlanifie && 'ring-1 ring-emerald-400/30 border-emerald-400/20')}>
-                      <div className="flex justify-between items-start mb-2.5">
-                        <span className={cn('px-2 py-0.5 rounded-lg text-[8px] font-black uppercase border', typeColors[m.typeAudit] || 'bg-slate-500/10 text-slate-400 border-slate-500/20')}>{m.typeAudit}</span>
-                        <div className="flex items-center gap-1">
-                          {isToday && isPlanifie && <span className="px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[7px] font-black rounded-md">Aujourd'hui</span>}
-                          {m.score !== null && <span className={cn('text-xs font-black font-mono', m.score >= m.passingThreshold ? 'text-emerald-400' : 'text-rose-400')}>{m.score}%</span>}
-                        </div>
-                      </div>
-                      <h4 className={cn('text-sm font-bold text-slate-900 dark:text-white mb-2 line-clamp-2', (isEnCours || canLaunch) && 'group-hover:text-primary transition-all')}>{m.title}</h4>
-                      <div className="flex items-center gap-1 text-[10px] text-slate-400 mb-2">
-                        <MapPin className="w-3 h-3 text-primary" />{m.zone}
-                      </div>
-                      {/* ✅ Badge SSH dans la kanban card */}
-                      <div className="mb-2">
-                        <SSHStatusBadge sshInfo={null} sshHost={m.sshHost} />
-                      </div>
-                      <div className="pt-2.5 border-t border-slate-50 dark:border-white/5 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-lg bg-primary/10 flex items-center justify-center text-[9px] font-black text-primary">{m.auditeur.charAt(0).toUpperCase()}</div>
-                          <span className="text-[10px] text-slate-500">{m.auditeur}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button onClick={e => handleOpenQR(m, e)} title="Scanner QR / SSH"
-                            className="p-1.5 rounded-lg bg-violet-500/10 text-violet-400 hover:bg-violet-500/20 transition-all relative">
-                            <QrCode className="w-3 h-3" />
-                            {m.sshHost && <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 bg-emerald-400 rounded-full" />}
-                          </button>
-                          {isPlanifie && (
-                            canLaunch ? (
-                              <button onClick={e => { e.stopPropagation(); handleLaunchMission(m); }}
-                                className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 transition-all" title="Lancer l'audit">
-                                <Play className="w-3 h-3" />
-                              </button>
-                            ) : (
-                              <BlockedTooltip reason={blockReason}>
-                                <button disabled className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/5 text-slate-300 dark:text-slate-600 cursor-not-allowed"><Lock className="w-3 h-3" /></button>
-                              </BlockedTooltip>
-                            )
-                          )}
-                          {!isPlanifie && <span className="text-[10px] font-mono text-slate-400">{m.date}</span>}
-                        </div>
-                      </div>
-                    </motion.div>
-                  );
-                })}
-                {colMissions.length === 0 && <div className="flex items-center justify-center h-24 text-[10px] text-slate-300 dark:text-slate-600 italic">Aucune mission</div>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
 
   return (
     <div className="space-y-6 pb-12">
@@ -1075,6 +1366,7 @@ export const MissionsModule: React.FC = () => {
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
                 Vous ne pouvez lancer ou accéder à un audit <span className="font-bold text-amber-500">que le jour même</span> de sa planification.
                 Les audits déjà <span className="font-bold text-primary">en cours</span> restent accessibles à tout moment.
+                Les audits <span className="font-bold text-emerald-500">terminés</span> ou dont la date est <span className="font-bold text-slate-500">passée</span> sont consultables en lecture seule.
               </p>
             </div>
 
@@ -1087,8 +1379,9 @@ export const MissionsModule: React.FC = () => {
               </div>
               <button
                 onClick={() => {
-                  if (missions.length > 0) {
-                    setQrMission(missions[0]);
+                  const list = allMissions.length > 0 ? allMissions : missions;
+                  if (list.length > 0) {
+                    setQrMission(list[0]);
                     setQrData(null);
                     const isSecure = window.location.protocol === 'https:' || ['127.0.0.1','localhost'].includes(window.location.hostname);
                     if (isSecure && navigator.mediaDevices?.getUserMedia) { setShowQRScanner(true); }
@@ -1104,7 +1397,6 @@ export const MissionsModule: React.FC = () => {
                   <Filter className="w-4 h-4" />Filtres
                   {activeFiltersCount > 0 && <span className="w-5 h-5 bg-white/20 rounded-full flex items-center justify-center text-[10px] font-black">{activeFiltersCount}</span>}
                 </button>
-                <AnimatePresence>{showFilter && <FilterPanel filters={filters} options={filterOptions} onChange={handleFilter} onClose={() => setShowFilter(false)} />}</AnimatePresence>
               </div>
               <div ref={exportRef} className="relative">
                 <button onClick={() => { setShowExport(v => !v); setShowFilter(false); }}
@@ -1150,18 +1442,20 @@ export const MissionsModule: React.FC = () => {
                           </thead>
                           <tbody className="divide-y divide-slate-50 dark:divide-white/5">
                             {missions.map(m => {
-                              const sc          = statutConfig[normalizeStatut(m.statut)] || statutConfig['Planifié'];
+                              const sc = statutConfig[normalizeStatut(m.statut)] || statutConfig['Planifié'];
+                              const { canAccess, readOnly, canLaunch, isPlanifie } = getMissionAccessibility(m);
                               const statutNorm  = normalizeStatut(m.statut);
-                              const isPlanifie  = statutNorm === 'Planifié';
-                              const isEnCours   = statutNorm === 'En cours';
-                              const canLaunch   = isAuditToday(m.date);
-                              const blockReason = isPlanifie && !canLaunch ? getAuditBlockReason(m.date) : '';
+                              const blockReason = isPlanifie && !canLaunch && !readOnly ? getAuditBlockReason(m.date) : '';
                               const isToday     = isAuditToday(m.date);
-                              const rowClickable = isEnCours || canLaunch;
+
                               return (
                                 <tr key={m.id}
-                                  className={cn('transition-all group', rowClickable ? 'hover:bg-slate-50 dark:hover:bg-white/2 cursor-pointer' : 'cursor-default opacity-75', 'border-b border-slate-50 dark:border-white/5')}
-                                  onClick={() => rowClickable ? handleLaunchMission(m) : undefined}>
+                                  className={cn(
+                                    'transition-all group border-b border-slate-50 dark:border-white/5',
+                                    canAccess ? 'hover:bg-slate-50 dark:hover:bg-white/2 cursor-pointer' : 'cursor-default opacity-60',
+                                    readOnly && 'opacity-75',
+                                  )}
+                                  onClick={() => canAccess ? handleLaunchMission(m) : undefined}>
                                   <td className="px-5 py-4"><span className="text-xs font-mono font-bold text-slate-400">{m.missionId}</span></td>
                                   <td className="px-5 py-4">
                                     <div className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2"><MapPin className="w-3 h-3 text-primary shrink-0" />{m.zone}</div>
@@ -1194,7 +1488,6 @@ export const MissionsModule: React.FC = () => {
                                       <span className={cn('w-1.5 h-1.5 rounded-full', sc.dot)} />{statutNorm}
                                     </span>
                                   </td>
-                                  {/* ✅ Colonne SSH statut dans la liste */}
                                   <td className="px-5 py-4">
                                     <SSHStatusBadge sshInfo={null} sshHost={m.sshHost} />
                                   </td>
@@ -1210,8 +1503,15 @@ export const MissionsModule: React.FC = () => {
                                         <QrCode className="w-4 h-4" />
                                         {m.sshHost && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-400 rounded-full border border-white dark:border-dark-surface" />}
                                       </button>
-                                      {rowClickable ? (
-                                        <button onClick={() => handleLaunchMission(m)} className="p-2 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-slate-400 hover:text-primary transition-all"><Eye className="w-4 h-4" /></button>
+                                      {canAccess ? (
+                                        // ✅ Icône œil pour lecture seule, icône play/eye pour actif
+                                        <button
+                                          onClick={() => handleLaunchMission(m)}
+                                          title={readOnly ? 'Voir (lecture seule)' : 'Accéder à l\'audit'}
+                                          className={cn('p-2 rounded-xl transition-all', readOnly ? 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 hover:text-slate-600' : 'hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 hover:text-primary')}
+                                        >
+                                          <Eye className="w-4 h-4" />
+                                        </button>
                                       ) : (
                                         <BlockedTooltip reason={blockReason}>
                                           <button disabled className="p-2 rounded-xl text-slate-300 dark:text-slate-600 cursor-not-allowed"><Lock className="w-4 h-4" /></button>
@@ -1231,7 +1531,9 @@ export const MissionsModule: React.FC = () => {
                     )}
                   </motion.div>
                 ) : (
-                  <motion.div key="kanban" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}><KanbanView /></motion.div>
+                  <motion.div key="kanban" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}>
+                    <KanbanView missions={allMissions} onLaunch={handleLaunchMission} onOpenQR={handleOpenQR} />
+                  </motion.div>
                 )}
               </AnimatePresence>
             )}
@@ -1252,8 +1554,45 @@ export const MissionsModule: React.FC = () => {
         )}
       </AnimatePresence>
 
+      {/* MODALS */}
       <AnimatePresence>
-        {showQRScanner && <QRScannerModal onScanned={handleQRScanned} onClose={() => { setShowQRScanner(false); setQrMission(null); }} />}
+        {/* Panel filtre — fixed, fond blanc, texte lisible */}
+        {showFilter && (
+          <FilterPanel
+            filters={filters}
+            options={filterOptions}
+            onChange={handleFilter}
+            onClose={() => setShowFilter(false)}
+          />
+        )}
+        {showLaunchModal && launchTarget && (
+          <LaunchModeModal
+            mission={launchTarget}
+            onClose={() => { setShowLaunchModal(false); setLaunchTarget(null); }}
+            onDirect={() => {
+              setShowLaunchModal(false);
+              setActiveSshInfo(null);
+              setReadOnlyMode(false);
+              setSelectedId(launchTarget.id);
+              setLaunchTarget(null);
+            }}
+            onSSH={() => {
+              setShowLaunchModal(false);
+              setQrMission(launchTarget);
+              setQrData(null);
+              setShowSSHModal(true);
+              setLaunchTarget(null);
+            }}
+          />
+        )}
+
+        {showQRScanner && (
+          <QRScannerModal
+            onScanned={handleQRScanned}
+            onClose={() => { setShowQRScanner(false); setQrMission(null); }}
+          />
+        )}
+
         {showSSHModal && qrMission && (
           <SSHConnectModal
             mission={qrMission}

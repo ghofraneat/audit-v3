@@ -1,0 +1,6 @@
+@theme {
+  /* Vos personnalisations ici */
+}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

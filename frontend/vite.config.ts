@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      basicSsl(), // ← active HTTPS pour autoriser la caméra sur localhost
+      basicSsl(),
     ],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
@@ -21,8 +21,15 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      https: true, // ← requis pour que basicSsl soit pris en compte
+      https: true,
       hmr: process.env.DISABLE_HMR !== 'true',
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:4000',
+          changeOrigin: true,
+          secure: false,
+        }
+      }
     },
   };
 });

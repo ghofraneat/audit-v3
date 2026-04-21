@@ -21,19 +21,20 @@ import { AdminDemandes }   from '../pages/admin/AdminDemandes';
 import { AdminUsers }      from '../pages/admin/AdminUsers';
 import { AdminSettings }   from '../pages/admin/AdminSettings';
 
-import { Dashboard360 }       from '../pages/manager/Dashboard360';
-import { MissionsModule }     from '../pages/manager/MissionsModule';
-import { Cartographie }       from '../pages/manager/Cartographie';
-import { Planification }      from '../pages/manager/Planification';
-//import { AnalyticsReporting } from '../pages/manager/AnalyticsReporting';
-import { AuditorTracker }     from '../pages/manager/AuditorTracker';
-import { PlanActions }        from '../pages/manager/PlanActions';
-import { Avancement }         from '../pages/manager/Avancement';
-import { Equipes }            from '../pages/manager/equipes';
-import { PropositionsIA }     from '../pages/manager/PropositionsIA';
-import { Rapports }           from '../pages/manager/Rapports';
-import { Historique }         from '../pages/manager/Historique';
-import { PerformanceIA }      from '../pages/manager/PerformanceIA';
+import { Dashboard360 }    from '../pages/manager/Dashboard360';
+import { MissionsModule }  from '../pages/manager/MissionsModule';
+import { Cartographie }    from '../pages/manager/Cartographie';
+import { Planification }   from '../pages/manager/Planification';
+import { AuditorTracker }  from '../pages/manager/AuditorTracker';
+import { PlanActions }     from '../pages/manager/PlanActions';
+import { Avancement }      from '../pages/manager/Avancement';
+import { Equipes }         from '../pages/manager/equipes';
+import { PropositionsIA }  from '../pages/manager/PropositionsIA';
+import { Rapports }        from '../pages/manager/Rapports';
+import { Historique }      from '../pages/manager/Historique';
+import { PerformanceIA }   from '../pages/manager/PerformanceIA';
+import { PolitiquesManager } from '../pages/manager/politiques';   // ✅
+import { ManagerSettings }   from '../pages/manager/ManagerSettings'; // ✅
 
 import { AuditeurPlanning }     from '../pages/auditeur/AuditeurPlanning';
 import { MesAudits }            from '../pages/auditeur/MesAudits';
@@ -75,12 +76,12 @@ export default function App() {
 
         {/* ── Auth (public) ── */}
         <Route path="/auth" element={<AuthLayout />}>
-          <Route path="login"            element={<LoginPage />} />
-          <Route path="register"         element={<RegisterRequestPage />} />
-          <Route path="status"           element={<DemandeStatusPage />} />
-          <Route path="change-password"  element={<ChangePasswordPage />} />
-          <Route path="forgot-password"  element={<ForgotPasswordPage />} /> {/* ✅ */}
-          <Route path="reset-password"   element={<ResetPasswordPage />} />  {/* ✅ */}
+          <Route path="login"           element={<LoginPage />} />
+          <Route path="register"        element={<RegisterRequestPage />} />
+          <Route path="status"          element={<DemandeStatusPage />} />
+          <Route path="change-password" element={<ChangePasswordPage />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage />} /> {/* ✅ */}
+          <Route path="reset-password"  element={<ResetPasswordPage />} />  {/* ✅ */}
         </Route>
 
         {/* ── Admin ── */}
@@ -116,6 +117,8 @@ export default function App() {
           <Route path="propositions"  element={<PropositionsIA />} />
           <Route path="historique"    element={<Historique />} />
           <Route path="performance"   element={<PerformanceIA />} />
+          <Route path="politiques"    element={<PolitiquesManager />} /> {/* ✅ */}
+          <Route path="settings"      element={<ManagerSettings />} />   {/* ✅ */}
         </Route>
 
         {/* ── Auditeur ── */}

@@ -141,18 +141,12 @@ const getAuditExecution = async (req, res) => {
 };
 
 // ====================== POST: Lancer l'audit ======================
-// ✅ CORRECTIONS :
-//   1. Crée les resultats_audit pour chaque critère → SSH peut les trouver
-//   2. Accepte ssh_host/ssh_user depuis le body (QR scan)
-//   3. Met à jour equipements.ssh_host si fourni
-//   4. Retourne has_ssh pour que le frontend lance ssh-run-all auto
 const lancerAudit = async (req, res) => {
   const t = await sequelize.transaction();
   try {
     const { planifId } = req.params;
     const { ssh_host, ssh_user, ssh_password } = req.body;
 
-    // Vérifier si audit déjà lancé
     const [existing] = await sequelize.query(
       `SELECT id FROM audits WHERE planification_id = :planifId`,
       { replacements: { planifId }, type: QueryTypes.SELECT, transaction: t }
@@ -162,7 +156,6 @@ const lancerAudit = async (req, res) => {
       return res.status(200).json({ message: 'Audit deja lance.', auditId: existing.id, has_ssh: false });
     }
 
-    // Récupérer la planification + infos équipement
     const [plan] = await sequelize.query(`
       SELECT p.*,
              e.id AS equipement_id,
@@ -178,14 +171,14 @@ const lancerAudit = async (req, res) => {
       return res.status(404).json({ message: 'Mission introuvable.' });
     }
 
-    // ✅ Mettre à jour ssh_host sur l'équipement si fourni via QR scan
     const finalSshHost = ssh_host || plan.eq_ssh_host || null;
     const finalSshUser = ssh_user || plan.eq_ssh_user || 'auditeur';
 
+    // ✅ FIX : suppression de "updatedAt" = NOW() — colonne inexistante
     if (ssh_host && plan.equipement_id) {
       await sequelize.query(
         `UPDATE equipements
-         SET ssh_host = :sshHost, ssh_user = :sshUser, "updatedAt" = NOW()
+         SET ssh_host = :sshHost, ssh_user = :sshUser
          WHERE id = :id`,
         {
           replacements: { sshHost: ssh_host, sshUser: finalSshUser, id: plan.equipement_id },
@@ -195,7 +188,6 @@ const lancerAudit = async (req, res) => {
       );
     }
 
-    // Créer l'audit
     const [[audit]] = await sequelize.query(
       `INSERT INTO audits (planification_id, auditeur_id, type_audit, statut, total_checks, checks_ok, checks_nok, started_at)
        VALUES (:planId, :audId, :type, 'EN_COURS', 0, 0, 0, NOW()) RETURNING id`,
@@ -207,8 +199,6 @@ const lancerAudit = async (req, res) => {
     );
     const auditId = audit.id;
 
-    // ✅ CRUCIAL : Initialiser resultats_audit pour chaque critère
-    // Sans ça, runSSHCritere retourne 404 "Critère introuvable"
     await sequelize.query(`
       INSERT INTO resultats_audit (audit_id, critere_id, reponse, points_obtenus, mode_saisie)
       SELECT :auditId, c.id, 'NA', 0, 'MANUEL'
@@ -225,13 +215,12 @@ const lancerAudit = async (req, res) => {
       }
     );
 
-    // Mettre à jour statut planification
+    // ✅ FIX : suppression de "updatedAt" = NOW()
     await sequelize.query(
-      `UPDATE planifications SET statut = 'EN_COURS', "updatedAt" = NOW() WHERE id = :planifId`,
+      `UPDATE planifications SET statut = 'EN_COURS' WHERE id = :planifId`,
       { replacements: { planifId }, type: QueryTypes.UPDATE, transaction: t }
     );
 
-    // Vérifier s'il y a des critères SSH
     const [sshCount] = await sequelize.query(`
       SELECT COUNT(*) AS nb FROM criteres
       WHERE checklist_id = :checklistId
@@ -292,10 +281,11 @@ const sauvegarderReponse = async (req, res) => {
     );
 
     if (existing) {
+      // ✅ FIX PRINCIPAL : suppression de "updatedAt" = NOW() — colonne inexistante dans resultats_audit
       await sequelize.query(
         `UPDATE resultats_audit 
          SET reponse = :reponse, commentaire = :commentaire, points_obtenus = :points,
-             saisi_par = :userId, checked_at = NOW(), "updatedAt" = NOW()
+             saisi_par = :userId, checked_at = NOW()
          WHERE audit_id = :auditId AND critere_id = :critereId`,
         { replacements: { reponse: normalizedReponse, commentaire, points, userId, auditId, critereId }, type: QueryTypes.UPDATE }
       );
@@ -407,8 +397,8 @@ const cloturerAudit = async (req, res) => {
     );
 
     const maxPts = parseFloat(scoreData.max_points) || 1;
-    const pts = parseFloat(scoreData.points) || 0;
-    const score = Math.round((pts / maxPts) * 100);
+    const pts    = parseFloat(scoreData.points) || 0;
+    const score  = Math.round((pts / maxPts) * 100);
 
     await sequelize.query(`
       UPDATE audits 
@@ -420,9 +410,9 @@ const cloturerAudit = async (req, res) => {
         replacements: {
           score,
           total: parseInt(scoreData.total) || 0,
-          ok: parseInt(scoreData.ok) || 0,
-          nok: parseInt(scoreData.nok) || 0,
-          obs: observations,
+          ok:    parseInt(scoreData.ok)    || 0,
+          nok:   parseInt(scoreData.nok)   || 0,
+          obs:   observations,
           auditId,
         },
         type: QueryTypes.UPDATE,
@@ -463,8 +453,8 @@ async function recalcScore(auditId) {
       {
         replacements: {
           score,
-          ok: parseInt(data.ok) || 0,
-          nok: parseInt(data.nok) || 0,
+          ok:    parseInt(data.ok)    || 0,
+          nok:   parseInt(data.nok)   || 0,
           total: parseInt(data.total) || 0,
           auditId,
         },
@@ -532,11 +522,12 @@ async function saveSSHResult({ auditId, critereId, output, conforme, userId, ssh
   );
 
   if (existing) {
+    // ✅ FIX : suppression de "updatedAt" = NOW()
     await sequelize.query(
       `UPDATE resultats_audit
-       SET reponse=:reponse, ssh_output=:ssh_output, points_obtenus=:points,
-           mode_saisie='SSH', saisi_par=:userId, checked_at=NOW(), "updatedAt"=NOW()
-       WHERE audit_id=:auditId AND critere_id=:critereId`,
+       SET reponse = :reponse, ssh_output = :ssh_output, points_obtenus = :points,
+           mode_saisie = 'SSH', saisi_par = :userId, checked_at = NOW()
+       WHERE audit_id = :auditId AND critere_id = :critereId`,
       { replacements: { reponse, ssh_output: output, points, userId: userId || null, auditId, critereId }, type: QueryTypes.UPDATE }
     );
   } else {

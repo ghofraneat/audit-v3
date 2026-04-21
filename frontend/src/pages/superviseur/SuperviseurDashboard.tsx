@@ -275,3 +275,4 @@ export const SuperviseurDashboard: React.FC = () => {
     </div>
   );
 };
+

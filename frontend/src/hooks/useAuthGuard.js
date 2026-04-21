@@ -36,3 +36,5 @@ export function useIsManager() {
 export function useIsAuditeur() {
   return useHasRole(['AUDITEUR']);
 }
+
+

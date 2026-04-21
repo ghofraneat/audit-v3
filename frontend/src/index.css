@@ -1,6 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Syne:wght@400;600;700;800&family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap');
 @import "tailwindcss";
 
+/* ✅ OBLIGATOIRE Tailwind v4 — active les classes dark: via la classe sur <html> */
+@variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-display: "Syne", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
@@ -21,6 +24,7 @@
     @apply bg-slate-50 text-slate-900 antialiased transition-colors duration-300 font-sans;
   }
 
+  /* ✅ Syntaxe correcte pour Tailwind v4 */
   .dark body {
     @apply bg-dark-bg text-slate-100;
   }
@@ -47,3 +51,4 @@
     @apply text-slate-400;
   }
 }
+

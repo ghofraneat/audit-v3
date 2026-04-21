@@ -1,169 +1,220 @@
+// src/pages/auth/RegisterRequestPage.tsx
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Send } from 'lucide-react';
-import { cn } from '../../lib/utils';
 import { registrationApi } from '../../api';
+
+const TEAL   = '#00c2a8';
+const INDIGO = '#5b6af5';
+
+const inputStyle = (focused: boolean): React.CSSProperties => ({
+  width: '100%',
+  padding: '11px 13px',
+  background: '#0d1524',
+  border: `1px solid ${focused ? 'rgba(0,194,168,0.45)' : 'rgba(255,255,255,0.07)'}`,
+  borderRadius: 11,
+  fontSize: 13,
+  color: '#e2e8f0',
+  outline: 'none',
+  boxSizing: 'border-box' as const,
+  fontFamily: 'inherit',
+  transition: 'border-color 0.15s',
+});
+
+const Label: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div style={{ fontSize: 10, fontWeight: 600, color: '#3d5068', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
+    {children}
+  </div>
+);
 
 export const RegisterRequestPage: React.FC = () => {
   const navigate = useNavigate();
 
-  const [selectedRole, setSelectedRole] = useState<'MANAGER' | 'AUDITEUR' | 'SUPERVISEUR'>('MANAGER');
-  const [firstName,    setFirstName]    = useState('');
-  const [lastName,     setLastName]     = useState('');
-  const [email,        setEmail]        = useState('');
+  const [selectedRole,  setSelectedRole]  = useState<'MANAGER' | 'AUDITEUR' | 'SUPERVISEUR'>('MANAGER');
+  const [firstName,     setFirstName]     = useState('');
+  const [lastName,      setLastName]      = useState('');
+  const [email,         setEmail]         = useState('');
   const [justification, setJustification] = useState('');
-  const [loading,      setLoading]      = useState(false);
-  const [error,        setError]        = useState('');
+  const [loading,       setLoading]       = useState(false);
+  const [error,         setError]         = useState('');
+  const [focus,         setFocus]         = useState<string | null>(null);
 
-  const roles = [
-    { id: 'MANAGER',     label: 'MANAGER',     icon: '📊', desc: 'Gestion et planification' },
-    { id: 'AUDITEUR',    label: 'AUDITEUR',    icon: '✅', desc: 'Réalisation des audits' },
-    { id: 'SUPERVISEUR', label: 'SUPERVISEUR', icon: '👁', desc: 'Consultation globale' },
+  const roles: { id: 'MANAGER' | 'AUDITEUR' | 'SUPERVISEUR'; label: string; icon: React.ReactNode }[] = [
+    {
+      id: 'MANAGER',
+      label: 'Manager',
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+        </svg>
+      ),
+    },
+    {
+      id: 'AUDITEUR',
+      label: 'Auditeur',
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+        </svg>
+      ),
+    },
+    {
+      id: 'SUPERVISEUR',
+      label: 'Superviseur',
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+        </svg>
+      ),
+    },
   ];
 
   const handleSubmit = async () => {
     setError('');
-
-    // Validation basique
     if (!firstName.trim() || !lastName.trim() || !email.trim()) {
       setError('Veuillez remplir tous les champs obligatoires.');
       return;
     }
-
     setLoading(true);
     try {
-      // ✅ Vrai appel au backend
       await registrationApi.submit({
-        first_name:     firstName.trim(),
-        last_name:      lastName.trim(),
-        email:          email.trim(),
-        requested_role: selectedRole,
-        justification:  justification.trim() || undefined,
+        first_name: firstName.trim(), last_name: lastName.trim(),
+        email: email.trim(), requested_role: selectedRole,
+        justification: justification.trim() || undefined,
       });
-
-      // ✅ Rediriger vers la page de statut
       navigate('/auth/status', {
-        state: {
-          email:       email.trim(),
-          firstName:   firstName.trim(),
-          lastName:    lastName.trim(),
-          role:        selectedRole,
-          submittedAt: new Date().toISOString(),
-        }
+        state: { email: email.trim(), firstName: firstName.trim(), lastName: lastName.trim(), role: selectedRole, submittedAt: new Date().toISOString() },
       });
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Erreur lors de l\'envoi. Réessayez.';
-      setError(msg);
+      setError(err.response?.data?.message || "Erreur lors de l'envoi. Réessayez.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="text-center space-y-2">
-        <h1 className="text-2xl font-syne font-extrabold text-slate-900">Demande de compte</h1>
-        <p className="text-sm text-slate-500">L'administrateur validera votre demande</p>
+    <div style={{ fontFamily: "'DM Sans', sans-serif", display: 'flex', flexDirection: 'column', gap: 18 }}>
+
+      {/* Titre */}
+      <div style={{ marginBottom: 4 }}>
+        <div style={{ fontSize: 21, fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.4px', marginBottom: 4 }}>
+          Demande de compte
+        </div>
+        <div style={{ fontSize: 12, color: '#4b5775' }}>
+          L'administrateur validera votre demande
+        </div>
       </div>
 
-      {/* ── Erreur ── */}
+      {/* Erreur */}
       {error && (
-        <div className="px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm">
+        <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 10, padding: '9px 13px', fontSize: 12, color: '#f87171' }}>
           {error}
         </div>
       )}
 
-      {/* ── Nom / Prénom ── */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Nom</label>
-          <input
-            type="text"
-            placeholder="Ben Ali"
-            value={lastName}
+      {/* Nom + Prénom */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div>
+          <Label>Nom</Label>
+          <input type="text" placeholder="Ben Ali" value={lastName}
             onChange={e => setLastName(e.target.value)}
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm outline-none focus:border-indigo-500 transition-all"
-          />
+            onFocus={() => setFocus('nom')} onBlur={() => setFocus(null)}
+            style={inputStyle(focus === 'nom')} />
         </div>
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Prénom</label>
-          <input
-            type="text"
-            placeholder="Rami"
-            value={firstName}
+        <div>
+          <Label>Prénom</Label>
+          <input type="text" placeholder="Rami" value={firstName}
             onChange={e => setFirstName(e.target.value)}
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm outline-none focus:border-indigo-500 transition-all"
-          />
+            onFocus={() => setFocus('prenom')} onBlur={() => setFocus(null)}
+            style={inputStyle(focus === 'prenom')} />
         </div>
       </div>
 
-      {/* ── Email ── */}
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Email professionnel</label>
-        <input
-          type="email"
-          placeholder="rami.benali@avs.tn"
-          value={email}
+      {/* Email */}
+      <div>
+        <Label>Email professionnel</Label>
+        <input type="email" placeholder="rami.benali@avs.tn" value={email}
           onChange={e => setEmail(e.target.value)}
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm outline-none focus:border-indigo-500 transition-all"
-        />
+          onFocus={() => setFocus('email')} onBlur={() => setFocus(null)}
+          style={inputStyle(focus === 'email')} />
       </div>
 
-      {/* ── Rôle ── */}
-      <div className="space-y-3">
-        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Rôle souhaité</label>
-        <div className="grid grid-cols-3 gap-3">
-          {roles.map((role) => (
-            <button
-              key={role.id}
-              type="button"
-              onClick={() => setSelectedRole(role.id as any)}
-              className={cn(
-                "p-3 rounded-2xl border-2 transition-all text-center space-y-1",
-                selectedRole === role.id
-                  ? "border-indigo-600 bg-indigo-50 shadow-md shadow-indigo-100"
-                  : "border-slate-100 bg-slate-50 hover:border-slate-200"
-              )}
-            >
-              <div className="text-xl">{role.icon}</div>
-              <div className={cn("text-[10px] font-bold", selectedRole === role.id ? "text-indigo-600" : "text-slate-500")}>
-                {role.label}
-              </div>
-            </button>
-          ))}
+      {/* Rôle */}
+      <div>
+        <Label>Rôle souhaité</Label>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          {roles.map(role => {
+            const active = selectedRole === role.id;
+            return (
+              <button key={role.id} type="button" onClick={() => setSelectedRole(role.id)}
+                style={{
+                  padding: '14px 8px',
+                  background: active ? 'rgba(0,194,168,0.08)' : '#0d1524',
+                  border: `1px solid ${active ? 'rgba(0,194,168,0.45)' : 'rgba(255,255,255,0.07)'}`,
+                  borderRadius: 12,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 8,
+                  transition: 'all 0.15s',
+                  outline: 'none',
+                }}>
+                <span style={{ color: active ? TEAL : '#3d5068', display: 'flex' }}>
+                  {role.icon}
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: active ? TEAL : '#4b5775', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  {role.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* ── Justification ── */}
-      <div className="space-y-1.5">
-        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest ml-1">Justification</label>
+      {/* Justification */}
+      <div>
+        <Label>Justification <span style={{ color: '#2d3a52', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>(optionnel)</span></Label>
         <textarea
-          placeholder="Précisez votre mission..."
+          placeholder="Précisez votre mission ou département..."
           value={justification}
           onChange={e => setJustification(e.target.value)}
-          className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm outline-none focus:border-indigo-500 transition-all min-h-[80px] resize-none"
+          onFocus={() => setFocus('justif')} onBlur={() => setFocus(null)}
+          rows={3}
+          style={{
+            ...inputStyle(focus === 'justif'),
+            resize: 'none',
+            paddingTop: 11,
+            lineHeight: 1.5,
+          }}
         />
       </div>
 
-      {/* ── Bouton envoyer ── */}
-      <button
-        type="button"
-        onClick={handleSubmit}
-        disabled={loading}
-        className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold text-sm shadow-xl shadow-indigo-200 hover:bg-indigo-700 hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed disabled:translate-y-0"
-      >
+      {/* Submit */}
+      <button type="button" onClick={handleSubmit} disabled={loading}
+        style={{
+          width: '100%', padding: '12px 0',
+          background: `linear-gradient(135deg, ${TEAL}, ${INDIGO})`,
+          border: 'none', borderRadius: 11,
+          fontSize: 13, fontWeight: 600, color: '#fff',
+          cursor: loading ? 'not-allowed' : 'pointer',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+          opacity: loading ? 0.7 : 1, transition: 'opacity 0.15s',
+          letterSpacing: '0.01em', boxSizing: 'border-box' as const,
+        }}>
         {loading ? 'Envoi en cours...' : 'Envoyer la demande'}
-        {!loading && <Send className="w-4 h-4" />}
+        {!loading && <Send size={14} />}
       </button>
 
-      <button
-        type="button"
-        onClick={() => navigate('/auth/login')}
-        className="w-full flex items-center justify-center gap-2 text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors"
-      >
-        <ArrowLeft className="w-3 h-3" />
+      {/* Retour */}
+      <button type="button" onClick={() => navigate('/auth/login')}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: '#3d5068', transition: 'color 0.15s' }}
+        onMouseEnter={e => (e.currentTarget.style.color = '#6b7f9a')}
+        onMouseLeave={e => (e.currentTarget.style.color = '#3d5068')}>
+        <ArrowLeft size={13} />
         Retour à la connexion
       </button>
     </div>
   );
 };
+

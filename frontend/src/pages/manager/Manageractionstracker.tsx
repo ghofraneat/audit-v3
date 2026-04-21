@@ -1,10 +1,9 @@
 // src/pages/manager/ManagerActionsTracker.tsx
-// Tableau de suivi des actions envoyées par les auditeurs — temps réel
+// Tableau de suivi des actions — redesign propre et structuré
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   CheckCircle2, Clock, AlertTriangle, Send, X, Loader2,
-  User, Calendar, ChevronDown, Filter, RefreshCw, Bell,
-  ClipboardList, TrendingUp, Eye,
+  User, Calendar, ClipboardList, RefreshCw, Eye,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../../lib/utils';
@@ -22,7 +21,6 @@ interface Action {
   responsable_id: number | null;
   zone: string;
   critere_ref: string | null;
-  // infos audit parent
   audit_id: number;
   auditeur: string;
   checklist_name: string;
@@ -30,24 +28,88 @@ interface Action {
   created_at: string;
 }
 
-const STATUT_CONFIG: Record<string, { label: string; color: string; bg: string; border: string }> = {
-  OUVERTE:    { label: 'Ouverte',    color: 'text-blue-400',    bg: 'bg-blue-500/10',    border: 'border-blue-500/20' },
-  EN_COURS:   { label: 'En cours',   color: 'text-amber-500',   bg: 'bg-amber-500/10',   border: 'border-amber-500/20' },
-  RESOLUE:    { label: 'Résolue',    color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' },
-  REJETEE:    { label: 'Rejetée',    color: 'text-rose-400',    bg: 'bg-rose-500/10',    border: 'border-rose-500/20' },
+// ── Config statuts ─────────────────────────────────────────────
+const STATUT_CONFIG: Record<string, {
+  label: string;
+  dot: string;
+  badge: string;
+  filterActive: string;
+}> = {
+  OUVERTE:  { label: 'Ouverte',   dot: 'bg-blue-400',    badge: 'bg-blue-50 text-blue-600 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20',    filterActive: 'bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400' },
+  EN_COURS: { label: 'En cours',  dot: 'bg-amber-400',   badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20',  filterActive: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' },
+  RESOLUE:  { label: 'Résolue',   dot: 'bg-emerald-400', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20', filterActive: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' },
+  REJETEE:  { label: 'Rejetée',   dot: 'bg-rose-400',    badge: 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:border-rose-500/20',    filterActive: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' },
 };
 
-const TYPE_CONFIG: Record<string, string> = {
-  CORRECTIVE:   'bg-rose-500/10 text-rose-400 border-rose-500/20',
-  PREVENTIVE:   'bg-amber-500/10 text-amber-400 border-amber-500/20',
-  AMELIORATION: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+// ── Config types ───────────────────────────────────────────────
+const TYPE_CONFIG: Record<string, { label: string; cls: string }> = {
+  CORRECTIVE:   { label: 'Corrective',   cls: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' },
+  PREVENTIVE:   { label: 'Préventive',   cls: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400' },
+  AMELIORATION: { label: 'Amélioration', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400' },
 };
 
-// ── Modal Détail Action ───────────────────────────────────────
+// ── Helpers ────────────────────────────────────────────────────
+function initials(name: string) {
+  return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
+}
+
+function isOverdue(action: Action) {
+  return action.date_limite &&
+    new Date(action.date_limite) < new Date() &&
+    action.statut !== 'RESOLUE';
+}
+
+function fmtDate(d: string | null) {
+  if (!d) return null;
+  return new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
+}
+
+// ══════════════════════════════════════════════════════════════
+//  KPI Card
+// ══════════════════════════════════════════════════════════════
+const KpiCard: React.FC<{ label: string; value: number; valueClass?: string }> = ({ label, value, valueClass }) => (
+  <div className="bg-slate-50 dark:bg-white/5 rounded-2xl p-4 flex flex-col gap-1.5">
+    <span className={cn('text-2xl font-semibold', valueClass ?? 'text-slate-800 dark:text-white')}>{value}</span>
+    <span className="text-[11px] text-slate-400 uppercase tracking-widest font-medium">{label}</span>
+  </div>
+);
+
+// ══════════════════════════════════════════════════════════════
+//  Statut Badge
+// ══════════════════════════════════════════════════════════════
+const StatutBadge: React.FC<{ statut: string }> = ({ statut }) => {
+  const cfg = STATUT_CONFIG[statut] ?? STATUT_CONFIG['OUVERTE'];
+  return (
+    <span className={cn(
+      'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border',
+      cfg.badge
+    )}>
+      <span className={cn('w-1.5 h-1.5 rounded-full', cfg.dot)} />
+      {cfg.label}
+    </span>
+  );
+};
+
+// ══════════════════════════════════════════════════════════════
+//  Type Pill
+// ══════════════════════════════════════════════════════════════
+const TypePill: React.FC<{ type: string }> = ({ type }) => {
+  const cfg = TYPE_CONFIG[type];
+  if (!cfg) return null;
+  return (
+    <span className={cn('inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium', cfg.cls)}>
+      {cfg.label}
+    </span>
+  );
+};
+
+// ══════════════════════════════════════════════════════════════
+//  Modal traiter action
+// ══════════════════════════════════════════════════════════════
 const ModalAction: React.FC<{
   action: Action;
   onClose: () => void;
-  onUpdate: (id: number, statut: string, commentaire: string) => void;
+  onUpdate: (id: number, statut: string, commentaire: string) => Promise<void>;
 }> = ({ action, onClose, onUpdate }) => {
   const [statut,      setStatut]      = useState(action.statut);
   const [commentaire, setCommentaire] = useState('');
@@ -63,80 +125,95 @@ const ModalAction: React.FC<{
     }
   };
 
-  const cfg = STATUT_CONFIG[statut] || STATUT_CONFIG['OUVERTE'];
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-[32px] border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
+        initial={{ opacity: 0, scale: 0.97, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.97, y: 8 }}
+        transition={{ duration: 0.18 }}
+        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
       >
-        <div className="px-6 py-5 border-b border-slate-100 dark:border-white/5 flex items-start justify-between bg-gradient-to-r from-primary/5 to-transparent">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-white/5 flex items-start justify-between">
           <div>
-            <h3 className="text-base font-black text-slate-900 dark:text-white">Traiter l'action</h3>
-            <p className="text-[10px] text-slate-400 mt-0.5">Envoyée par {action.auditeur}</p>
+            <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Traiter l'action</h3>
+            <p className="text-[12px] text-slate-400 mt-0.5">Envoyée par {action.auditeur} · {action.zone}</p>
           </div>
-          <button onClick={onClose} className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 transition-all">
+          <button
+            onClick={onClose}
+            className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-white/5 transition-all"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 space-y-5">
           {/* Description */}
-          <div className="p-4 bg-slate-50 dark:bg-white/3 rounded-2xl border border-slate-100 dark:border-white/5">
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Description</p>
-            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">{action.description}</p>
-            <div className="flex items-center gap-3 mt-3 text-[10px] text-slate-400">
-              <span className={cn('px-2 py-0.5 rounded border text-[8px] font-black', TYPE_CONFIG[action.type] || '')}>
-                {action.type}
-              </span>
-              {action.date_limite && (
-                <span className="flex items-center gap-1">
-                  <Calendar className="w-3 h-3" />
-                  Limite : {new Date(action.date_limite).toLocaleDateString('fr-FR')}
+          <div className="bg-slate-50 dark:bg-white/3 rounded-xl p-3.5">
+            <p className="text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed">{action.description}</p>
+            <div className="flex items-center gap-2.5 mt-3 flex-wrap">
+              <TypePill type={action.type} />
+              {action.critere_ref && (
+                <span className="flex items-center gap-1 text-[11px] text-slate-400">
+                  <ClipboardList className="w-3 h-3" />
+                  {action.critere_ref}
                 </span>
               )}
-              {action.critere_ref && (
-                <span className="flex items-center gap-1">
-                  <ClipboardList className="w-3 h-3" />
-                  Critère : {action.critere_ref}
+              {action.date_limite && (
+                <span className="flex items-center gap-1 text-[11px] text-slate-400">
+                  <Calendar className="w-3 h-3" />
+                  Limite : {fmtDate(action.date_limite)}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Changer statut */}
+          {/* Choix statut */}
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">Nouveau statut</label>
+            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-widest mb-2.5">Nouveau statut</p>
             <div className="grid grid-cols-2 gap-2">
-              {Object.entries(STATUT_CONFIG).map(([key, config]) => (
-                <button key={key} onClick={() => setStatut(key)}
-                  className={cn('py-2.5 px-4 rounded-xl border text-xs font-bold transition-all',
+              {Object.entries(STATUT_CONFIG).map(([key, cfg]) => (
+                <button
+                  key={key}
+                  onClick={() => setStatut(key)}
+                  className={cn(
+                    'py-2.5 px-4 rounded-xl text-[12px] font-medium transition-all border',
                     statut === key
-                      ? `${config.bg} ${config.color} ${config.border}`
-                      : 'bg-slate-50 dark:bg-white/3 border-slate-200 dark:border-white/10 text-slate-400 hover:border-primary/30')}>
-                  {config.label}
+                      ? cfg.badge
+                      : 'border-slate-200 dark:border-white/10 text-slate-400 hover:border-slate-300 dark:hover:border-white/20 bg-transparent'
+                  )}
+                >
+                  {cfg.label}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Commentaire manager */}
+          {/* Commentaire */}
           <div>
-            <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">
-              Commentaire (optionnel)
-            </label>
-            <textarea value={commentaire} onChange={e => setCommentaire(e.target.value)}
+            <p className="text-[11px] font-medium text-slate-400 uppercase tracking-widest mb-2.5">Commentaire (optionnel)</p>
+            <textarea
+              value={commentaire}
+              onChange={e => setCommentaire(e.target.value)}
               placeholder="Votre retour à l'auditeur..."
               rows={3}
-              className="w-full px-3 py-2.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-xs outline-none focus:border-primary dark:text-slate-200 resize-none" />
+              className="w-full px-3 py-2.5 bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-[13px] outline-none focus:border-primary dark:text-slate-200 resize-none transition-colors"
+            />
           </div>
 
-          <button onClick={handleSave} disabled={saving}
-            className="w-full py-3 bg-primary text-white rounded-xl text-sm font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-all disabled:opacity-60 shadow-lg shadow-primary/20">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+          {/* Save */}
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="w-full py-2.5 bg-primary text-white rounded-xl text-[13px] font-medium flex items-center justify-center gap-2 hover:bg-primary/90 transition-all disabled:opacity-60"
+          >
+            {saving
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <CheckCircle2 className="w-4 h-4" />}
             Enregistrer la décision
           </button>
         </div>
@@ -146,251 +223,302 @@ const ModalAction: React.FC<{
 };
 
 // ══════════════════════════════════════════════════════════════
-//  PAGE PRINCIPALE — Suivi Actions Manager
+//  Toast
 // ══════════════════════════════════════════════════════════════
-export const ManagerActionsTracker: React.FC<{ user: { id: number; name: string; role: string } }> = ({ user }) => {
-  const [actions,         setActions]         = useState<Action[]>([]);
-  const [loading,         setLoading]         = useState(true);
-  const [filterStatut,    setFilterStatut]    = useState<string>('all');
-  const [filterType,      setFilterType]      = useState<string>('all');
-  const [selectedAction,  setSelectedAction]  = useState<Action | null>(null);
-  const [newActionCount,  setNewActionCount]  = useState(0);
-  const [toastMsg,        setToastMsg]        = useState<string | null>(null);
+const Toast: React.FC<{ msg: string; onClose: () => void }> = ({ msg, onClose }) => (
+  <motion.div
+    initial={{ x: 360, opacity: 0 }}
+    animate={{ x: 0, opacity: 1 }}
+    exit={{ x: 360, opacity: 0 }}
+    transition={{ duration: 0.22 }}
+    className="fixed top-5 right-5 z-50 w-80 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-xl p-4"
+  >
+    <div className="flex items-start gap-3">
+      <div className="w-8 h-8 bg-primary/10 rounded-xl flex items-center justify-center shrink-0">
+        <Send className="w-4 h-4 text-primary" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className="text-[12px] font-semibold text-slate-900 dark:text-white">Nouvelle action reçue</p>
+        <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed truncate">{msg}</p>
+      </div>
+      <button onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600 rounded-lg shrink-0">
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  </motion.div>
+);
 
-  // Socket.io
+// ══════════════════════════════════════════════════════════════
+//  PAGE PRINCIPALE
+// ══════════════════════════════════════════════════════════════
+export const ManagerActionsTracker: React.FC<{
+  user: { id: number; name: string; role: string };
+}> = ({ user }) => {
+  const [actions,        setActions]        = useState<Action[]>([]);
+  const [loading,        setLoading]        = useState(true);
+  const [filterStatut,   setFilterStatut]   = useState('all');
+  const [filterType,     setFilterType]     = useState('all');
+  const [selectedAction, setSelectedAction] = useState<Action | null>(null);
+  const [newCount,       setNewCount]       = useState(0);
+  const [toastMsg,       setToastMsg]       = useState<string | null>(null);
+
   const { on, off } = useSocket(user.id);
 
   const fetchActions = useCallback(async () => {
     try {
       const { data } = await api.get('/actions?role=manager');
-      setActions(data.actions || []);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+      setActions(data.actions ?? []);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => { fetchActions(); }, [fetchActions]);
 
-  // Écouter nouvelles actions en temps réel
   useEffect(() => {
-    const handleNewAction = (data: any) => {
-      console.log('📬 Nouvelle action reçue:', data);
-      setNewActionCount(c => c + 1);
-      setToastMsg(`Nouvelle action de ${data.auditeur || 'un auditeur'} : "${data.description?.slice(0, 60)}..."`);
+    const handle = (data: any) => {
+      setNewCount(c => c + 1);
+      setToastMsg(`${data.auditeur ?? 'Un auditeur'} : "${String(data.description ?? '').slice(0, 60)}…"`);
       fetchActions();
       setTimeout(() => setToastMsg(null), 6000);
     };
-
-    on('nouvelle_action', handleNewAction);
-    return () => off('nouvelle_action', handleNewAction);
+    on('nouvelle_action', handle);
+    return () => off('nouvelle_action', handle);
   }, [on, off, fetchActions]);
 
   const updateAction = async (id: number, statut: string, commentaire: string) => {
     await api.patch(`/actions/${id}`, { statut, commentaire });
     await fetchActions();
-    setNewActionCount(c => Math.max(0, c - 1));
+    setNewCount(c => Math.max(0, c - 1));
   };
 
-  // Filtrer
-  const filtered = actions.filter(a => {
-    const matchStatut = filterStatut === 'all' || a.statut === filterStatut;
-    const matchType   = filterType   === 'all' || a.type   === filterType;
-    return matchStatut && matchType;
-  });
+  // Filtres
+  const filtered = actions.filter(a =>
+    (filterStatut === 'all' || a.statut === filterStatut) &&
+    (filterType   === 'all' || a.type   === filterType)
+  );
 
-  // Stats
+  // KPIs
   const stats = {
     total:    actions.length,
     ouvertes: actions.filter(a => a.statut === 'OUVERTE').length,
     enCours:  actions.filter(a => a.statut === 'EN_COURS').length,
     resolues: actions.filter(a => a.statut === 'RESOLUE').length,
-    enRetard: actions.filter(a => a.date_limite && new Date(a.date_limite) < new Date() && a.statut !== 'RESOLUE').length,
+    enRetard: actions.filter(isOverdue).length,
   };
 
+  // ── Render ─────────────────────────────────────────────────
   return (
-    <div className="space-y-8">
-      {/* Toast nouvelle action */}
+    <div className="space-y-7">
+
+      {/* Toast */}
       <AnimatePresence>
-        {toastMsg && (
-          <motion.div
-            initial={{ x: 400, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 400, opacity: 0 }}
-            className="fixed top-6 right-6 z-50 w-80 bg-white dark:bg-slate-900 rounded-2xl border border-primary/30 shadow-2xl p-4"
-          >
-            <div className="flex items-start gap-3">
-              <div className="w-8 h-8 bg-primary/10 rounded-xl flex items-center justify-center shrink-0">
-                <Send className="w-4 h-4 text-primary" />
-              </div>
-              <div className="flex-1">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">Action reçue d'un auditeur</p>
-                <p className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">{toastMsg}</p>
-              </div>
-              <button onClick={() => setToastMsg(null)} className="p-1 text-slate-400 hover:text-slate-600 rounded-lg">
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          </motion.div>
-        )}
+        {toastMsg && <Toast msg={toastMsg} onClose={() => setToastMsg(null)} />}
       </AnimatePresence>
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
+      {/* ── Header ── */}
+      <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-display font-black tracking-tight text-slate-900 dark:text-white">
-            Suivi des <span className="text-primary">Actions</span>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            Suivi des <span className="text-primary">actions</span>
           </h1>
-          <p className="text-slate-500 dark:text-slate-400 font-medium mt-1">
-            Actions correctives envoyées par vos auditeurs.
+          <p className="text-[14px] text-slate-400 mt-1">
+            Actions correctives envoyées par vos auditeurs
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          {newActionCount > 0 && (
-            <span className="px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-xl text-xs font-bold animate-pulse">
-              {newActionCount} nouvelle(s) action(s)
+        <div className="flex items-center gap-2.5 pt-1">
+          {newCount > 0 && (
+            <span className="px-3 py-1.5 bg-primary/10 text-primary rounded-xl text-[11px] font-medium animate-pulse">
+              {newCount} nouvelle{newCount > 1 ? 's' : ''}
             </span>
           )}
-          <button onClick={fetchActions}
-            className="p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl hover:border-primary/30 transition-all shadow-sm">
-            <RefreshCw className={cn('w-5 h-5 text-slate-500', loading && 'animate-spin')} />
+          <button
+            onClick={fetchActions}
+            className="w-9 h-9 flex items-center justify-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl hover:border-primary/30 transition-all shadow-sm"
+          >
+            <RefreshCw className={cn('w-4 h-4 text-slate-400', loading && 'animate-spin')} />
           </button>
         </div>
       </div>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        {[
-          { label: 'Total',    value: stats.total,    color: 'text-slate-600 dark:text-slate-300', bg: 'bg-slate-100 dark:bg-white/5' },
-          { label: 'Ouvertes', value: stats.ouvertes, color: 'text-blue-400',    bg: 'bg-blue-500/10' },
-          { label: 'En cours', value: stats.enCours,  color: 'text-amber-500',   bg: 'bg-amber-500/10' },
-          { label: 'Résolues', value: stats.resolues, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
-          { label: 'En retard',value: stats.enRetard, color: 'text-rose-400',    bg: 'bg-rose-500/10' },
-        ].map(s => (
-          <div key={s.label} className={cn('rounded-2xl border border-slate-200 dark:border-white/10 p-4 flex items-center gap-3', s.bg)}>
-            <p className={cn('text-2xl font-black', s.color)}>{s.value}</p>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-tight">{s.label}</p>
-          </div>
-        ))}
+      {/* ── KPIs ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <KpiCard label="Total"     value={stats.total} />
+        <KpiCard label="Ouvertes"  value={stats.ouvertes} valueClass="text-blue-500 dark:text-blue-400" />
+        <KpiCard label="En cours"  value={stats.enCours}  valueClass="text-amber-500 dark:text-amber-400" />
+        <KpiCard label="Résolues"  value={stats.resolues} valueClass="text-emerald-500 dark:text-emerald-400" />
+        <KpiCard label="En retard" value={stats.enRetard} valueClass="text-rose-500 dark:text-rose-400" />
       </div>
 
-      {/* Filtres */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex bg-white dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm gap-0.5">
-          {['all', 'OUVERTE', 'EN_COURS', 'RESOLUE', 'REJETEE'].map(s => {
-            const cfg = s === 'all' ? null : STATUT_CONFIG[s];
-            return (
-              <button key={s} onClick={() => setFilterStatut(s)}
-                className={cn('px-3 py-1.5 rounded-xl text-[10px] font-bold transition-all',
-                  filterStatut === s
-                    ? cfg ? `${cfg.bg} ${cfg.color}` : 'bg-primary/10 text-primary'
-                    : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300')}>
-                {s === 'all' ? 'Toutes' : STATUT_CONFIG[s]?.label}
-              </button>
-            );
-          })}
+      {/* ── Filtres ── */}
+      <div className="flex items-center gap-2.5 flex-wrap">
+        {/* Filtre statut */}
+        <div className="flex bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-white/10 gap-0.5 shadow-sm">
+          <button
+            onClick={() => setFilterStatut('all')}
+            className={cn(
+              'px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all',
+              filterStatut === 'all'
+                ? 'bg-primary/10 text-primary'
+                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            )}
+          >
+            Toutes
+          </button>
+          {Object.entries(STATUT_CONFIG).map(([key, cfg]) => (
+            <button
+              key={key}
+              onClick={() => setFilterStatut(key)}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all',
+                filterStatut === key ? cfg.filterActive : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+              )}
+            >
+              {cfg.label}
+            </button>
+          ))}
         </div>
-        <div className="flex bg-white dark:bg-slate-900 p-1 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm gap-0.5">
-          {['all', 'CORRECTIVE', 'PREVENTIVE', 'AMELIORATION'].map(t => (
-            <button key={t} onClick={() => setFilterType(t)}
-              className={cn('px-3 py-1.5 rounded-xl text-[10px] font-bold transition-all',
-                filterType === t ? 'bg-primary/10 text-primary' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300')}>
-              {t === 'all' ? 'Tous types' : t.charAt(0) + t.slice(1).toLowerCase()}
+
+        {/* Filtre type */}
+        <div className="flex bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-white/10 gap-0.5 shadow-sm">
+          <button
+            onClick={() => setFilterType('all')}
+            className={cn(
+              'px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all',
+              filterType === 'all' ? 'bg-primary/10 text-primary' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            )}
+          >
+            Tous types
+          </button>
+          {Object.entries(TYPE_CONFIG).map(([key, cfg]) => (
+            <button
+              key={key}
+              onClick={() => setFilterType(key)}
+              className={cn(
+                'px-3 py-1.5 rounded-lg text-[11px] font-medium transition-all',
+                filterType === key ? 'bg-primary/10 text-primary' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+              )}
+            >
+              {cfg.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Tableau actions */}
-      <div className="bg-white dark:bg-slate-900 rounded-[32px] border border-slate-200 dark:border-white/10 shadow-sm overflow-hidden">
+      {/* ── Table ── */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm overflow-hidden">
+
+        {/* Header row */}
+        <div className="grid grid-cols-12 gap-4 px-5 py-3 bg-slate-50 dark:bg-white/[0.02] border-b border-slate-100 dark:border-white/5">
+          {['Description', 'Auditeur', 'Type / Checklist', 'Statut', 'Délai', ''].map((h, i) => (
+            <span
+              key={i}
+              className={cn(
+                'text-[10px] font-semibold text-slate-400 uppercase tracking-widest',
+                i === 0 ? 'col-span-4' :
+                i === 1 ? 'col-span-2' :
+                i === 2 ? 'col-span-2' :
+                i === 3 ? 'col-span-2' :
+                i === 4 ? 'col-span-1' : 'col-span-1'
+              )}
+            >
+              {h}
+            </span>
+          ))}
+        </div>
+
+        {/* Body */}
         {loading ? (
-          <div className="flex items-center justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="w-7 h-7 animate-spin text-primary" />
+          </div>
         ) : filtered.length === 0 ? (
-          <div className="py-16 text-center space-y-3">
-            <ClipboardList className="w-12 h-12 text-slate-200 dark:text-slate-700 mx-auto" />
-            <p className="text-slate-400 font-medium">Aucune action pour ces filtres.</p>
+          <div className="py-16 text-center space-y-2">
+            <ClipboardList className="w-10 h-10 text-slate-200 dark:text-slate-700 mx-auto" />
+            <p className="text-[13px] text-slate-400">Aucune action pour ces filtres.</p>
           </div>
         ) : (
           <div className="divide-y divide-slate-50 dark:divide-white/5">
-            {/* En-tête */}
-            <div className="px-6 py-3 bg-slate-50 dark:bg-white/2 grid grid-cols-12 gap-4 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-              <span className="col-span-4">Description</span>
-              <span className="col-span-2">Auditeur</span>
-              <span className="col-span-2">Type / Checklist</span>
-              <span className="col-span-2">Statut</span>
-              <span className="col-span-1">Délai</span>
-              <span className="col-span-1">Action</span>
-            </div>
-
             {filtered.map(action => {
-              const cfg        = STATUT_CONFIG[action.statut] || STATUT_CONFIG['OUVERTE'];
-              const isEnRetard = action.date_limite && new Date(action.date_limite) < new Date() && action.statut !== 'RESOLUE';
+              const overdue = isOverdue(action);
+              const canTreat = action.statut !== 'RESOLUE' && action.statut !== 'REJETEE';
 
               return (
                 <motion.div
                   key={action.id}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className={cn('px-6 py-4 grid grid-cols-12 gap-4 items-center hover:bg-slate-50 dark:hover:bg-white/2 transition-all',
-                    isEnRetard && 'bg-rose-50/30 dark:bg-rose-500/3')}
+                  className={cn(
+                    'grid grid-cols-12 gap-4 px-5 py-4 items-center transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.02]',
+                    overdue && 'bg-rose-50/40 dark:bg-rose-500/[0.03]'
+                  )}
                 >
                   {/* Description */}
                   <div className="col-span-4">
-                    <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">{action.description}</p>
+                    <p className="text-[13px] font-medium text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                      {action.description}
+                    </p>
                     {action.critere_ref && (
-                      <p className="text-[9px] text-slate-400 mt-0.5">Critère : {action.critere_ref}</p>
+                      <p className="text-[11px] text-slate-400 mt-1">Critère : {action.critere_ref}</p>
                     )}
                   </div>
 
                   {/* Auditeur */}
                   <div className="col-span-2">
                     <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 bg-primary/10 rounded-lg flex items-center justify-center shrink-0">
-                        <User className="w-3 h-3 text-primary" />
+                      <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center text-[10px] font-semibold text-primary shrink-0">
+                        {initials(action.auditeur)}
                       </div>
-                      <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">{action.auditeur}</span>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-medium text-slate-700 dark:text-slate-300 truncate">{action.auditeur}</p>
+                        <p className="text-[11px] text-slate-400">{action.zone}</p>
+                      </div>
                     </div>
-                    <p className="text-[9px] text-slate-400 mt-0.5 ml-8">{action.zone}</p>
                   </div>
 
-                  {/* Type */}
+                  {/* Type / Checklist */}
                   <div className="col-span-2">
-                    <span className={cn('px-2 py-0.5 rounded border text-[8px] font-black', TYPE_CONFIG[action.type] || '')}>
-                      {action.type}
-                    </span>
-                    <p className="text-[9px] text-slate-400 mt-1 truncate">{action.checklist_name}</p>
+                    <TypePill type={action.type} />
+                    <p className="text-[11px] text-slate-400 mt-1.5 truncate">{action.checklist_name}</p>
                   </div>
 
                   {/* Statut */}
                   <div className="col-span-2">
-                    <span className={cn('px-2.5 py-1 rounded-xl border text-[9px] font-black', cfg.bg, cfg.color, cfg.border)}>
-                      {cfg.label}
-                    </span>
+                    <StatutBadge statut={action.statut} />
                   </div>
 
                   {/* Délai */}
                   <div className="col-span-1">
                     {action.date_limite ? (
-                      <span className={cn('text-[9px] font-bold', isEnRetard ? 'text-rose-400' : 'text-slate-400')}>
-                        {isEnRetard && <AlertTriangle className="w-2.5 h-2.5 inline mr-0.5" />}
-                        {new Date(action.date_limite).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                      <span className={cn(
+                        'flex items-center gap-1 text-[11px] font-medium',
+                        overdue ? 'text-rose-500' : 'text-slate-400'
+                      )}>
+                        {overdue && <AlertTriangle className="w-3 h-3" />}
+                        {fmtDate(action.date_limite)}
                       </span>
                     ) : (
-                      <span className="text-[9px] text-slate-300">—</span>
+                      <span className="text-[11px] text-slate-300">—</span>
                     )}
                   </div>
 
-                  {/* Bouton traiter */}
-                  <div className="col-span-1">
-                    {action.statut !== 'RESOLUE' && action.statut !== 'REJETEE' && (
+                  {/* Action */}
+                  <div className="col-span-1 flex items-center justify-end">
+                    {canTreat ? (
                       <button
                         onClick={() => setSelectedAction(action)}
-                        className="p-2 bg-primary/10 text-primary rounded-xl hover:bg-primary hover:text-white transition-all"
-                        title="Traiter cette action"
+                        className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-transparent text-slate-400 hover:bg-primary/10 hover:text-primary hover:border-primary/30 transition-all"
+                        title="Traiter"
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
-                    )}
-                    {(action.statut === 'RESOLUE' || action.statut === 'REJETEE') && (
-                      <CheckCircle2 className={cn('w-4 h-4', action.statut === 'RESOLUE' ? 'text-emerald-400' : 'text-rose-400')} />
+                    ) : (
+                      <CheckCircle2 className={cn(
+                        'w-4 h-4',
+                        action.statut === 'RESOLUE' ? 'text-emerald-400' : 'text-rose-400'
+                      )} />
                     )}
                   </div>
                 </motion.div>
@@ -400,7 +528,7 @@ export const ManagerActionsTracker: React.FC<{ user: { id: number; name: string;
         )}
       </div>
 
-      {/* Modal traiter action */}
+      {/* Modal */}
       <AnimatePresence>
         {selectedAction && (
           <ModalAction
@@ -415,3 +543,4 @@ export const ManagerActionsTracker: React.FC<{ user: { id: number; name: string;
 };
 
 export default ManagerActionsTracker;
+

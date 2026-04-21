@@ -1,496 +1,597 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ClipboardList, Calendar as CalendarIcon, CheckCircle2,
-  AlertTriangle, TrendingUp, TrendingDown, Clock,
-  Search, ChevronRight, Zap, Users, Target,
-  ArrowUpRight, Activity, BarChart2
+  Calendar, ClipboardList, Factory, FileText, Users,
+  BarChart2, AlertTriangle, CheckCircle2, Clock, Target,
+  TrendingUp, TrendingDown, Zap, ChevronRight, Plus,
+  RefreshCw, Activity, Search, MapPin,
 } from 'lucide-react';
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer
+  AreaChart, Area, BarChart, Bar, XAxis, YAxis,
+  CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import { cn } from '../../lib/utils';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
-// ── Hook data ────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════
+// HOOK DATA
+// ══════════════════════════════════════════════════════════════
 function useDashboard() {
-  // ✅ Même source que api.ts (tokenStorage.setAccess lors du login)
   const token = localStorage.getItem('accessToken');
-  const [data, setData]       = useState(null);
+  const [data,    setData]    = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const [error,   setError]   = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!token) {
-      setError('Non authentifié');
-      setLoading(false);
-      return;
-    }
+  const load = useCallback(() => {
+    if (!token) { setError('Non authentifié'); setLoading(false); return; }
+    setLoading(true);
     fetch(`${API}/api/dashboard/manager/stats`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
     })
-      .then(async r => {
-        if (!r.ok) throw new Error(`Erreur ${r.status}`);
-        return r.json();
-      })
-      .then(d => { setData(d); setLoading(false); })
+      .then(r => { if (!r.ok) throw new Error(`Erreur ${r.status}`); return r.json(); })
+      .then(d  => { setData(d); setLoading(false); })
       .catch(e => { setError(e.message); setLoading(false); });
   }, [token]);
 
-  return { data, loading, error };
+  useEffect(() => { load(); }, [load]);
+  return { data, loading, error, reload: load };
 }
 
-// ── Helpers ──────────────────────────────────────────────────
-function formatDate(d) {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
-}
+// ══════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════
+const SC = (s: number) => s >= 85 ? '#10b981' : s >= 70 ? '#f59e0b' : '#ef4444';
+const getInitials = (name = '') => name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+const formatDate  = (d: string | null) =>
+  d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+const daysUntil   = (d: string | null) =>
+  d ? Math.ceil((new Date(d).getTime() - Date.now()) / 86400000) : null;
 
-function getInitials(name = '') {
-  return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-}
-
-const STATUS_MAP: Record<string, { label: string; dot: string; text: string }> = {
-  CLOTURE:   { label: 'Clôturé',  dot: 'bg-emerald-500', text: 'text-emerald-600' },
-  EN_COURS:  { label: 'En cours', dot: 'bg-blue-500',    text: 'text-blue-600'    },
-  PLANIFIE:  { label: 'Planifié', dot: 'bg-amber-400',   text: 'text-amber-600'   },
-  TERMINE:   { label: 'Terminé',  dot: 'bg-emerald-500', text: 'text-emerald-600' },
-  ANNULE:    { label: 'Annulé',   dot: 'bg-slate-400',   text: 'text-slate-500'   },
+const STATUT: Record<string, { label: string; cls: string }> = {
+  CLOTURE:  { label: 'Clôturé',  cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+  EN_COURS: { label: 'En cours', cls: 'text-amber-400 bg-amber-500/10 border-amber-500/20'       },
+  PLANIFIE: { label: 'Planifié', cls: 'text-blue-400 bg-blue-500/10 border-blue-500/20'           },
+  TERMINE:  { label: 'Terminé',  cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
+  ANNULE:   { label: 'Annulé',   cls: 'text-slate-500 bg-slate-500/10 border-slate-500/20'       },
 };
 
-// ── KPI Card ─────────────────────────────────────────────────
-function KpiCard({ label, value, trend, icon: Icon, accent, delay = 0 }: any) {
+// ══════════════════════════════════════════════════════════════
+// TOOLTIP RECHARTS
+// ══════════════════════════════════════════════════════════════
+const ChartTip = ({ active, payload, label }: any) => {
+  if (!active || !payload?.length) return null;
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.4, ease: 'easeOut' }}
-      whileHover={{ y: -4, boxShadow: '0 20px 40px rgba(0,0,0,0.08)' }}
-      className="bg-white dark:bg-dark-surface p-6 rounded-[28px] border border-slate-100 dark:border-white/5 shadow-sm relative overflow-hidden group cursor-default"
-    >
-      <div className="absolute -top-6 -right-6 w-24 h-24 rounded-full blur-2xl opacity-15 group-hover:opacity-25 transition-opacity"
-        style={{ background: accent }} />
-      <div className="flex items-start justify-between relative z-10">
-        <div className="space-y-4">
-          <div className="w-11 h-11 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-110"
-            style={{ background: accent + '18' }}>
-            <Icon className="w-5 h-5" style={{ color: accent }} />
-          </div>
-          <div>
-            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">{label}</div>
-            <div className="text-3xl font-display font-black text-slate-900 dark:text-white">{value}</div>
-          </div>
+    <div className="bg-slate-800 border border-white/10 rounded-xl px-4 py-3 shadow-2xl text-xs">
+      <div className="text-slate-400 font-bold uppercase mb-2">{label}</div>
+      {payload.map((p: any, i: number) => (
+        <div key={i} className="flex items-center gap-2 font-bold">
+          <div className="w-2 h-2 rounded-full" style={{ background: p.color }} />
+          <span className="text-slate-300">{p.name}:</span>
+          <span className="text-white">{p.value}</span>
         </div>
-        {trend !== undefined && (
-          <div className={cn(
-            'flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold mt-1',
-            trend >= 0
-              ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400'
-              : 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400'
-          )}>
-            {trend >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {Math.abs(trend)}%
-          </div>
-        )}
-      </div>
-    </motion.div>
-  );
-}
-
-// ── Score Bar ─────────────────────────────────────────────────
-function ScoreBar({ score }: { score: number }) {
-  const color = score >= 85 ? '#10b981' : score >= 70 ? '#f59e0b' : '#ef4444';
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-        <div className="h-full rounded-full transition-all duration-500"
-          style={{ width: `${score}%`, background: color }} />
-      </div>
-      <span className="text-xs font-black" style={{ color }}>{score}%</span>
+      ))}
     </div>
   );
-}
+};
 
-// ── Main ─────────────────────────────────────────────────────
-export const Dashboard360: React.FC = () => {
-  const { data, loading, error } = useDashboard();
+// ══════════════════════════════════════════════════════════════
+// MODULE TILE
+// ══════════════════════════════════════════════════════════════
+const ModuleTile: React.FC<{
+  icon: React.FC<any>; label: string; desc: string;
+  path: string; color: string; badge?: number; idx: number;
+}> = ({ icon: Icon, label, desc, path, color, badge, idx }) => {
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
+  return (
+    <motion.button
+      onClick={() => navigate(path)}
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: idx * 0.05, type: 'spring', stiffness: 300, damping: 26 }}
+      whileHover={{ y: -3 }}
+      whileTap={{ scale: 0.97 }}
+      className="group relative text-left p-5 bg-slate-900 border border-white/6 rounded-2xl overflow-hidden hover:border-white/14 transition-all duration-200"
+    >
+      <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none rounded-2xl"
+        style={{ background: `radial-gradient(circle at 30% 30%, ${color}14, transparent 65%)` }} />
+      <div className="absolute top-0 left-6 right-6 h-px opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+        style={{ background: `linear-gradient(90deg, transparent, ${color}70, transparent)` }} />
+      <div className="relative z-10 flex flex-col gap-3">
+        <div className="flex items-start justify-between">
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center"
+            style={{ background: `${color}18`, border: `1px solid ${color}28` }}>
+            <Icon className="w-5 h-5" style={{ color }} />
+          </div>
+          {badge !== undefined && badge > 0 && (
+            <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-rose-500 text-white">{badge}</span>
+          )}
+        </div>
+        <div>
+          <div className="text-xs font-black text-white uppercase tracking-wider">{label}</div>
+          <div className="text-[10px] text-slate-500 mt-0.5 leading-relaxed">{desc}</div>
+        </div>
+        <div className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-all mt-auto"
+          style={{ color }}>
+          Accéder <ChevronRight className="w-3 h-3" />
+        </div>
+      </div>
+    </motion.button>
+  );
+};
 
-  const kpis = data?.kpis || {};
-  const evolution = data?.evolution || [];
-  const missions  = data?.missions  || [];
+// ══════════════════════════════════════════════════════════════
+// KPI CARD
+// ══════════════════════════════════════════════════════════════
+const KpiCard: React.FC<{
+  label: string; value: any; icon: React.FC<any>;
+  color: string; sub?: string; idx: number;
+}> = ({ label, value, icon: Icon, color, sub, idx }) => (
+  <motion.div
+    initial={{ opacity: 0, y: 16 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ delay: 0.25 + idx * 0.07, type: 'spring', stiffness: 270, damping: 24 }}
+    className="relative bg-slate-900 border border-white/6 rounded-2xl p-5 overflow-hidden group hover:border-white/10 transition-colors"
+  >
+    <div className="absolute -top-8 -right-8 w-24 h-24 rounded-full blur-2xl opacity-8 group-hover:opacity-15 transition-opacity"
+      style={{ background: color }} />
+    <div className="relative z-10">
+      <div className="flex items-center justify-between mb-4">
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center"
+          style={{ background: `${color}14`, border: `1px solid ${color}22` }}>
+          <Icon className="w-4 h-4" style={{ color }} />
+        </div>
+      </div>
+      <div className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1">{label}</div>
+      <div className="text-3xl font-black text-white font-mono leading-none">{value ?? '—'}</div>
+      {sub && <div className="text-[9px] text-slate-600 mt-1.5">{sub}</div>}
+    </div>
+  </motion.div>
+);
+
+// ══════════════════════════════════════════════════════════════
+// SECTION LABEL
+// ══════════════════════════════════════════════════════════════
+const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="flex items-center gap-2 mb-3">
+    <div className="w-1 h-4 rounded-full bg-primary/50" />
+    <span className="text-[9px] font-black text-slate-500 uppercase tracking-[0.15em]">{children}</span>
+  </div>
+);
+
+// ══════════════════════════════════════════════════════════════
+// MAIN DASHBOARD
+// ══════════════════════════════════════════════════════════════
+export const Dashboard360: React.FC = () => {
+  const { data, loading, error, reload } = useDashboard();
+  const navigate = useNavigate();
+  const [search,   setSearch]   = useState('');
+  const [chartTab, setChartTab] = useState<'area' | 'bar'>('area');
+
+  const kpis         = data?.kpis         || {};
+  const evolution    = data?.evolution    || [];
+  const missions     = data?.missions     || [];
   const topAuditeurs = data?.topAuditeurs || [];
-  const nextAudit = data?.nextAudit || null;
-  const calendarEvents: { day: number; statut: string }[] = data?.calendarEvents || [];
+  const nextAudit    = data?.nextAudit    || null;
+  const calEvents: { day: number; statut: string }[] = data?.calendarEvents || [];
 
-  const filteredMissions = missions.filter(m =>
+  const daysWithEvent = new Set(calEvents.map(e => e.day));
+  const today      = new Date().getDate();
+  const monthLabel = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+
+  const filteredMissions = missions.filter((m: any) =>
     !search ||
     m.entity?.toLowerCase().includes(search.toLowerCase()) ||
     m.auditeur?.toLowerCase().includes(search.toLowerCase())
   );
 
-  // Jours du mois avec événements
-  const daysWithEvent = new Set(calendarEvents.map(e => e.day));
-  const today = new Date().getDate();
+  const MODULES = [
+    { icon: Calendar,      label: 'Planification', desc: "Gérer l'agenda & missions",       path: '/manager/planification', color: '#10b981', badge: kpis.auditsPlanifies },
+    { icon: ClipboardList, label: "Plan d'actions", desc: 'Suivre les actions PDCA',         path: '/manager/actions',       color: '#f59e0b', badge: kpis.actionsOuvertes },
+    { icon: Factory,       label: 'Cartographie',  desc: 'Zones, lignes & équipements',      path: '/manager/cartographie',  color: '#6366f1' },
+    { icon: FileText,      label: 'Rapports',      desc: 'Générer & consulter rapports',      path: '/manager/rapports',      color: '#06b6d4' },
+    { icon: BarChart2,     label: 'Missions',       desc: 'Toutes les missions',              path: '/manager/missions',      color: '#8b5cf6', badge: kpis.auditsEnCours },
+    { icon: Users,         label: 'Équipes',        desc: 'Auditeurs & responsables',         path: '/manager/equipes',       color: '#ec4899' },
+  ];
+
+  const KPIS = [
+    { label: 'En cours',        value: kpis.auditsEnCours,   icon: Clock,         color: '#10b981', sub: 'audits actifs' },
+    { label: 'Planifiés',       value: kpis.auditsPlanifies, icon: Calendar,      color: '#6366f1', sub: 'à venir' },
+    { label: 'Clôturés',        value: kpis.auditsClotures,  icon: CheckCircle2,  color: '#06b6d4', sub: 'ce mois' },
+    { label: 'Non-conformités', value: kpis.nonConformites,  icon: AlertTriangle, color: '#ef4444', sub: 'NC ouvertes' },
+  ];
 
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-6 pb-12">
 
-      {/* ── Header ── */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col lg:flex-row lg:items-center justify-between gap-6"
-      >
-        <div className="space-y-1">
-          <h1 className="text-4xl font-display font-black tracking-tight text-slate-900 dark:text-white">
-            Dashboard <span className="text-primary">Global</span>
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 font-medium">
-            Bienvenue sur AuditPro360. Voici l'état de vos missions.
-          </p>
-        </div>
+      {/* ── HEADER ── */}
+      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Rechercher une mission..."
-              className="pl-11 pr-4 py-3 bg-white dark:bg-dark-surface border border-slate-200 dark:border-white/5 rounded-2xl text-sm outline-none w-64 focus:ring-4 focus:ring-primary/5 transition-all"
-            />
+          <div className="w-1 h-10 rounded-full bg-primary" />
+          <div>
+            <h1 className="text-2xl font-black text-white uppercase tracking-widest">
+              Dashboard <span className="text-primary">360°</span>
+            </h1>
+            <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">{monthLabel} · AuditPro360</p>
           </div>
-          <button
-            onClick={() => navigate('/manager/missions')}
-            className="p-3 bg-primary text-white rounded-2xl shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all"
-          >
-            <ArrowUpRight className="w-5 h-5" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Rechercher..."
+              className="pl-9 pr-4 py-2.5 bg-slate-900 border border-white/8 rounded-xl text-xs text-white w-44 outline-none focus:border-primary/50 placeholder:text-slate-600 transition-colors" />
+          </div>
+          <button onClick={reload}
+            className="p-2.5 bg-slate-900 border border-white/8 rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition-all">
+            <RefreshCw className={cn('w-4 h-4', loading && 'animate-spin')} />
+          </button>
+          <button onClick={() => navigate('/manager/planification')}
+            className="flex items-center gap-2 px-4 py-2.5 bg-primary text-slate-950 rounded-xl text-xs font-black uppercase hover:bg-primary/90 transition-all shadow-lg shadow-primary/20">
+            <Plus className="w-3.5 h-3.5" />Mission
           </button>
         </div>
       </motion.div>
 
+      {/* ── ACCÈS RAPIDE ── */}
+      <div>
+        <SectionLabel>Accès rapide aux modules</SectionLabel>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {MODULES.map((m, i) => <ModuleTile key={m.path} {...m} idx={i} />)}
+        </div>
+      </div>
+
       {/* ── KPIs ── */}
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="bg-white rounded-[28px] border border-slate-100 p-6 h-36 animate-pulse">
-              <div className="w-11 h-11 bg-slate-100 rounded-2xl mb-4" />
-              <div className="w-16 h-3 bg-slate-100 rounded mb-2" />
-              <div className="w-12 h-7 bg-slate-100 rounded" />
-            </div>
-          ))}
+      <div>
+        <SectionLabel>Indicateurs clés</SectionLabel>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {loading
+            ? [...Array(4)].map((_, i) => <div key={i} className="h-28 bg-slate-900 border border-white/5 rounded-2xl animate-pulse" />)
+            : KPIS.map((k, i) => <KpiCard key={k.label} {...k} idx={i} />)
+          }
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <KpiCard label="Audits en cours"  value={kpis.auditsEnCours   ?? '—'} icon={Clock}         accent="#00C853" delay={0}    />
-          <KpiCard label="Audits planifiés" value={kpis.auditsPlanifies ?? '—'} icon={CalendarIcon}  accent="#FFB300" delay={0.07} />
-          <KpiCard label="Audits clôturés"  value={kpis.auditsClotures  ?? '—'} icon={CheckCircle2}  accent="#10b981" delay={0.14} />
-          <KpiCard label="Non-conformités"  value={kpis.nonConformites  ?? '—'} icon={AlertTriangle} accent="#ef4444" delay={0.21} />
-        </div>
-      )}
+      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      {/* ── GRAPHIQUE + PANNEAU DROIT ── */}
+      <div>
+        <SectionLabel>Évolution & analyse</SectionLabel>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
-        {/* ── Graphique évolution ── */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 0.2 }}
-          className="lg:col-span-2 bg-white dark:bg-dark-surface rounded-[32px] border border-slate-100 dark:border-white/5 p-8 shadow-sm"
-        >
-          <div className="flex items-center justify-between mb-8">
-            <div>
-              <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">Avancement des audits</h3>
-              <p className="text-xs text-slate-400">Comparaison mensuelle : Planifié vs Réalisé</p>
-            </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-primary" />
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Réalisé</span>
+          {/* Graphique 7/12 */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}
+            className="lg:col-span-7 bg-slate-900 border border-white/6 rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/5">
+              <div>
+                <div className="text-xs font-black text-white uppercase tracking-wider">Évolution mensuelle</div>
+                <div className="text-[9px] text-slate-500 mt-0.5">Planifié vs Réalisé</div>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-warning" />
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Planifié</span>
+              <div className="flex items-center gap-1 bg-slate-800 border border-white/6 rounded-xl p-1">
+                {(['area', 'bar'] as const).map(t => (
+                  <button key={t} onClick={() => setChartTab(t)}
+                    className={cn('px-3 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all',
+                      chartTab === t ? 'bg-primary text-slate-950' : 'text-slate-400 hover:text-white')}>
+                    {t === 'area' ? 'Tendance' : 'Barres'}
+                  </button>
+                ))}
               </div>
             </div>
-          </div>
-          <div className="h-[300px]">
-            {loading ? (
-              <div className="h-full bg-slate-50 rounded-2xl animate-pulse" />
-            ) : evolution.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-slate-400 text-sm">
-                Aucune donnée disponible
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={evolution}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} />
-                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#94a3b8' }} />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(0,200,83,0.05)' }}
-                    contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}
-                  />
-                  <Bar dataKey="completed" name="Réalisé" fill="#00C853" radius={[6, 6, 0, 0]} barSize={20} />
-                  <Bar dataKey="planned"   name="Planifié" fill="#FFB300" radius={[6, 6, 0, 0]} barSize={20} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </motion.div>
-
-        {/* ── Panneau droit ── */}
-        <div className="space-y-6">
-
-          {/* Prochain audit */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.25 }}
-            className="bg-primary rounded-[28px] p-6 text-white shadow-2xl shadow-primary/20 relative overflow-hidden group"
-          >
-            <div className="absolute top-0 right-0 w-48 h-48 bg-white/10 rounded-full -mr-24 -mt-24 blur-3xl group-hover:scale-110 transition-transform" />
-            <div className="relative z-10 space-y-4">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-white/60">
-                {nextAudit ? 'Prochain audit planifié' : 'Aucun audit planifié'}
-              </div>
-              {loading ? (
-                <div className="space-y-2">
-                  <div className="w-32 h-4 bg-white/20 rounded animate-pulse" />
-                  <div className="w-24 h-3 bg-white/10 rounded animate-pulse" />
+            <div className="flex items-center gap-5 px-6 py-2 border-b border-white/3">
+              {[{ c: '#10b981', l: 'Réalisé' }, { c: '#6366f1', l: 'Planifié' }].map(x => (
+                <div key={x.l} className="flex items-center gap-1.5">
+                  <div className="w-2 h-2 rounded-full" style={{ background: x.c }} />
+                  <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{x.l}</span>
                 </div>
-              ) : nextAudit ? (
-                <>
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center font-black text-lg">
-                      {getInitials(nextAudit.auditeur)}
-                    </div>
-                    <div>
-                      <div className="font-black text-base">{nextAudit.auditeur}</div>
-                      <div className="text-xs text-white/70">{nextAudit.zone}</div>
-                    </div>
-                  </div>
-                  <div className="p-3 bg-white/10 rounded-2xl border border-white/10">
-                    <div className="text-sm font-bold mb-1">{nextAudit.equipement} — {nextAudit.type_audit}</div>
-                    <div className="text-[11px] font-mono opacity-80">
-                      📅 {formatDate(nextAudit.date_planifiee)}
-                    </div>
-                  </div>
-                </>
+              ))}
+            </div>
+            <div className="h-52 px-4 py-4">
+              {loading ? (
+                <div className="h-full bg-white/3 rounded-xl animate-pulse" />
+              ) : evolution.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-700">
+                  <BarChart2 className="w-8 h-8 opacity-30" />
+                  <span className="text-xs">Aucune donnée</span>
+                </div>
               ) : (
-                <div className="text-sm text-white/70">Tous les audits sont à jour.</div>
+                <ResponsiveContainer width="100%" height="100%">
+                  {chartTab === 'area' ? (
+                    <AreaChart data={evolution} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+                      <defs>
+                        <linearGradient id="gR" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%"  stopColor="#10b981" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="gP" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%"  stopColor="#6366f1" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.04)" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#475569' }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#475569' }} />
+                      <Tooltip content={<ChartTip />} />
+                      <Area type="monotone" dataKey="completed" name="Réalisé"  stroke="#10b981" strokeWidth={2} fill="url(#gR)" dot={false} activeDot={{ r: 4, fill: '#10b981' }} />
+                      <Area type="monotone" dataKey="planned"   name="Planifié" stroke="#6366f1" strokeWidth={2} fill="url(#gP)" dot={false} activeDot={{ r: 4, fill: '#6366f1' }} />
+                    </AreaChart>
+                  ) : (
+                    <BarChart data={evolution} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.04)" />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#475569' }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#475569' }} />
+                      <Tooltip content={<ChartTip />} />
+                      <Bar dataKey="completed" name="Réalisé"  fill="#10b981" radius={[4,4,0,0]} barSize={12} />
+                      <Bar dataKey="planned"   name="Planifié" fill="#6366f1" radius={[4,4,0,0]} barSize={12} />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
               )}
-              <button
-                onClick={() => navigate('/manager/planification')}
-                className="w-full py-2.5 bg-white text-primary rounded-xl font-bold text-xs hover:bg-white/90 transition-all"
-              >
-                Voir le planning →
-              </button>
             </div>
           </motion.div>
 
-          {/* Calendrier */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.3 }}
-            className="bg-white dark:bg-dark-surface rounded-[28px] border border-slate-100 dark:border-white/5 p-6 shadow-sm"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h4 className="text-sm font-display font-bold text-slate-900 dark:text-white">Calendrier</h4>
-              <button
-                onClick={() => navigate('/manager/planification')}
-                className="text-[10px] font-bold text-primary uppercase tracking-widest"
-              >Voir tout</button>
+          {/* Panneau droit 5/12 */}
+          <div className="lg:col-span-5 flex flex-col gap-4">
+
+            {/* Prochain audit */}
+            <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.55 }}
+              className="relative bg-slate-900 border border-primary/18 rounded-2xl p-5 overflow-hidden flex-1"
+              style={{ background: 'linear-gradient(140deg, rgba(16,185,129,0.10), rgba(16,185,129,0.02))' }}>
+              <div className="absolute top-0 right-0 w-28 h-28 rounded-full blur-3xl opacity-15" style={{ background: '#10b981' }} />
+              <div className="relative z-10">
+                <div className="flex items-center gap-2 mb-4">
+                  <div className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                  <span className="text-[9px] font-black text-primary uppercase tracking-widest">Prochain audit</span>
+                </div>
+                {loading ? (
+                  <div className="space-y-2 animate-pulse">
+                    {[...Array(3)].map((_, i) => <div key={i} className="h-3 bg-white/10 rounded" style={{ width: `${70-i*15}%` }} />)}
+                  </div>
+                ) : nextAudit ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-primary/20 border border-primary/30 flex items-center justify-center text-xs font-black text-primary shrink-0">
+                        {getInitials(nextAudit.auditeur)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-black text-white truncate">{nextAudit.auditeur}</div>
+                        <div className="text-[9px] text-slate-500 flex items-center gap-1">
+                          <MapPin className="w-2.5 h-2.5 shrink-0" />{nextAudit.zone}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="bg-black/20 border border-white/6 rounded-xl p-3 space-y-1.5">
+                      <div className="text-[10px] font-bold text-slate-200 truncate">{nextAudit.equipement} · {nextAudit.type_audit}</div>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-3 h-3 text-primary shrink-0" />
+                        <span className="text-[9px] font-mono text-primary">{formatDate(nextAudit.date_planifiee)}</span>
+                        {(() => {
+                          const d = daysUntil(nextAudit.date_planifiee);
+                          if (d === null || d < 0) return null;
+                          return (
+                            <span className={cn('text-[8px] font-black px-1.5 py-0.5 rounded ml-auto shrink-0',
+                              d === 0 ? 'bg-rose-500/15 text-rose-400' : d <= 3 ? 'bg-amber-500/15 text-amber-400' : 'bg-blue-500/15 text-blue-400')}>
+                              {d === 0 ? "Aujourd'hui" : `J-${d}`}
+                            </span>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                    <button onClick={() => navigate('/manager/planification')}
+                      className="w-full py-2 bg-primary/15 border border-primary/25 text-primary rounded-xl text-[10px] font-bold hover:bg-primary/25 transition-all flex items-center justify-center gap-1">
+                      Voir planning <ChevronRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="py-4 text-center">
+                    <CheckCircle2 className="w-8 h-8 text-primary/30 mx-auto mb-2" />
+                    <div className="text-xs text-slate-500">Aucun audit planifié.</div>
+                    <button onClick={() => navigate('/manager/planification')} className="mt-2 text-[10px] font-bold text-primary hover:underline">Planifier →</button>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+
+            {/* Score + NC */}
+            <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.6 }}
+              className="bg-slate-900 border border-white/6 rounded-2xl p-5">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Conformité globale</span>
+                </div>
+                <span className="text-2xl font-black font-mono" style={{ color: SC(kpis.scoreMoyen ?? 0) }}>
+                  {loading ? '—' : `${kpis.scoreMoyen ?? 0}%`}
+                </span>
+              </div>
+              <div className="relative h-2 bg-slate-800 rounded-full overflow-hidden mb-1.5">
+                <div className="absolute inset-0 opacity-15 rounded-full"
+                  style={{ background: 'linear-gradient(90deg,#ef4444,#f59e0b 50%,#10b981)' }} />
+                <motion.div initial={{ width: 0 }}
+                  animate={{ width: `${kpis.scoreMoyen ?? 0}%` }}
+                  transition={{ duration: 1.2, ease: 'easeOut', delay: 0.9 }}
+                  className="absolute inset-y-0 left-0 rounded-full"
+                  style={{ background: SC(kpis.scoreMoyen ?? 0) }} />
+              </div>
+              <div className="flex justify-between text-[8px] text-slate-700 font-bold mb-4">
+                <span>0%</span><span className="text-amber-700">70%</span><span className="text-emerald-700">85%</span><span>100%</span>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-amber-500/6 border border-amber-500/15 rounded-xl">
+                <div>
+                  <div className="text-[9px] text-amber-400 font-black uppercase tracking-widest mb-0.5">Actions NC</div>
+                  <div className={cn('text-xl font-black font-mono', (kpis.actionsOuvertes ?? 0) > 0 ? 'text-amber-400' : 'text-slate-600')}>
+                    {loading ? '—' : kpis.actionsOuvertes ?? 0}
+                  </div>
+                </div>
+                <button onClick={() => navigate('/manager/actions')}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-amber-500/12 border border-amber-500/20 text-amber-400 rounded-xl text-[9px] font-bold hover:bg-amber-500/20 transition-all">
+                  <Zap className="w-3 h-3" />Gérer
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── CALENDRIER + MISSIONS + TOP AUDITEURS ── */}
+      <div>
+        <SectionLabel>Suivi opérationnel</SectionLabel>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+          {/* Calendrier 1/3 */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.65 }}
+            className="bg-slate-900 border border-white/6 rounded-2xl p-6">
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 text-slate-500" />
+                <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Calendrier</span>
+              </div>
+              <button onClick={() => navigate('/manager/planification')}
+                className="text-[9px] font-bold text-primary hover:underline flex items-center gap-0.5">
+                Planning <ChevronRight className="w-3 h-3" />
+              </button>
             </div>
-            <div className="grid grid-cols-7 gap-1.5">
+            <div className="grid grid-cols-7 mb-1">
+              {['L','M','M','J','V','S','D'].map((d, i) => (
+                <div key={i} className="text-center text-[7px] font-black text-slate-700 uppercase py-1">{d}</div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 gap-0.5">
               {Array.from({ length: 31 }).map((_, i) => {
                 const day = i + 1;
-                const hasEvent = daysWithEvent.has(day);
+                const ev  = calEvents.find(e => e.day === day);
                 const isToday = day === today;
+                const dotColor = ev?.statut === 'CLOTURE' ? '#10b981' : ev?.statut === 'EN_COURS' ? '#f59e0b' : '#6366f1';
                 return (
-                  <div key={i} className={cn(
-                    'aspect-square rounded-lg flex items-center justify-center text-[10px] font-bold transition-all cursor-pointer',
-                    isToday  ? 'bg-primary text-white shadow-lg shadow-primary/20' :
-                    hasEvent ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300' :
-                    'text-slate-400 hover:bg-slate-50 dark:hover:bg-white/5'
-                  )}>
+                  <div key={i} onClick={() => navigate('/manager/planification')}
+                    className={cn('aspect-square rounded-lg flex flex-col items-center justify-center text-[10px] font-bold cursor-pointer transition-all gap-0.5',
+                      isToday ? 'bg-primary text-slate-950 shadow shadow-primary/30' :
+                      ev      ? 'bg-white/5 text-white hover:bg-white/8' :
+                      'text-slate-700 hover:bg-white/4 hover:text-slate-400')}>
                     {day}
+                    {ev && !isToday && <div className="w-1 h-1 rounded-full" style={{ background: dotColor }} />}
                   </div>
                 );
               })}
             </div>
-          </motion.div>
-        </div>
-      </div>
-
-      {/* ── Stats supplémentaires ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35 }}
-          className="bg-white dark:bg-dark-surface rounded-[28px] border border-slate-100 dark:border-white/5 p-6 shadow-sm"
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center">
-              <Target className="w-4 h-4 text-blue-500" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-slate-500">Score moyen</div>
-              <div className="text-2xl font-black text-slate-900 dark:text-white">
-                {loading ? '—' : `${kpis.scoreMoyen ?? 0}%`}
-              </div>
-            </div>
-          </div>
-          <ScoreBar score={kpis.scoreMoyen ?? 0} />
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="bg-white dark:bg-dark-surface rounded-[28px] border border-slate-100 dark:border-white/5 p-6 shadow-sm"
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center">
-              <Activity className="w-4 h-4 text-amber-500" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-slate-500">Actions ouvertes</div>
-              <div className="text-2xl font-black text-slate-900 dark:text-white">
-                {loading ? '—' : kpis.actionsOuvertes ?? 0}
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={() => navigate('/manager/actions')}
-            className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
-          >
-            Voir les actions <ChevronRight className="w-3 h-3" />
-          </button>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.45 }}
-          className="bg-white dark:bg-dark-surface rounded-[28px] border border-slate-100 dark:border-white/5 p-6 shadow-sm"
-        >
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center">
-              <Users className="w-4 h-4 text-emerald-500" />
-            </div>
-            <div className="text-xs font-bold text-slate-500">Top auditeurs</div>
-          </div>
-          {loading ? (
-            <div className="space-y-2">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-4 bg-slate-100 rounded animate-pulse" />
-              ))}
-            </div>
-          ) : topAuditeurs.length === 0 ? (
-            <div className="text-xs text-slate-400">Aucune donnée</div>
-          ) : (
-            <div className="space-y-2">
-              {topAuditeurs.slice(0, 3).map((a, i) => (
-                <div key={a.id} className="flex items-center gap-2">
-                  <span className="text-[10px] font-black text-slate-400 w-4">{i + 1}</span>
-                  <div className="w-6 h-6 rounded-full bg-emerald-100 flex items-center justify-center text-[9px] font-black text-emerald-700">
-                    {getInitials(a.name)}
-                  </div>
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex-1 truncate">{a.name}</span>
-                  <span className="text-[10px] font-black text-emerald-600">{a.score}%</span>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 mt-4 pt-3 border-t border-white/5">
+              {[{c:'#10b981',l:'Clôturé'},{c:'#f59e0b',l:'En cours'},{c:'#6366f1',l:'Planifié'}].map(x => (
+                <div key={x.l} className="flex items-center gap-1">
+                  <div className="w-1.5 h-1.5 rounded-full" style={{ background: x.c }} />
+                  <span className="text-[8px] text-slate-500 font-bold">{x.l}</span>
                 </div>
               ))}
             </div>
-          )}
-        </motion.div>
-      </div>
+          </motion.div>
 
-      {/* ── Table missions récentes ── */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.5 }}
-        className="bg-white dark:bg-dark-surface rounded-[32px] border border-slate-100 dark:border-white/5 overflow-hidden shadow-sm"
-      >
-        <div className="p-8 border-b border-slate-50 dark:border-white/5 flex items-center justify-between">
-          <h3 className="text-lg font-display font-bold text-slate-900 dark:text-white">Missions Récentes</h3>
-          <button
-            onClick={() => navigate('/manager/missions')}
-            className="flex items-center gap-2 text-xs font-bold text-primary hover:underline"
-          >
-            Toutes les missions <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="p-8 space-y-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-10 bg-slate-50 rounded-xl animate-pulse" />
-            ))}
-          </div>
-        ) : filteredMissions.length === 0 ? (
-          <div className="p-12 text-center text-slate-400 text-sm">
-            {search ? 'Aucune mission trouvée.' : 'Aucune mission pour le moment.'}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-slate-50 dark:bg-white/2">
-                  {['Entité', 'Auditeur', 'Type', 'Statut', 'Score'].map(h => (
-                    <th key={h} className="px-8 py-4 text-left text-[10px] font-bold text-slate-400 uppercase tracking-widest">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50 dark:divide-white/5">
-                {filteredMissions.map((m, i) => {
-                  const s = STATUS_MAP[m.statut] || { label: m.statut, dot: 'bg-slate-400', text: 'text-slate-500' };
-                  const scoreColor = m.score >= 85 ? 'text-emerald-500' : m.score >= 70 ? 'text-amber-500' : m.score > 0 ? 'text-red-500' : 'text-slate-400';
-                  return (
-                    <tr key={i} className="hover:bg-slate-50 dark:hover:bg-white/2 transition-all">
-                      <td className="px-8 py-5">
-                        <div className="text-sm font-bold text-slate-900 dark:text-white">{m.entity}</div>
+          {/* Missions récentes 6/12 */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7 }}
+            className="bg-slate-900 border border-white/6 rounded-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/5 shrink-0">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-slate-400" />
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Missions récentes</span>
+              </div>
+              <button onClick={() => navigate('/manager/missions')}
+                className="text-[9px] font-bold text-primary hover:underline flex items-center gap-0.5">
+                Tout voir <ChevronRight className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="flex-1 divide-y divide-white/4 overflow-auto">
+              {loading ? (
+                <div className="p-5 space-y-3">
+                  {[...Array(5)].map((_, i) => <div key={i} className="h-9 bg-white/3 rounded-xl animate-pulse" />)}
+                </div>
+              ) : filteredMissions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-14 text-slate-700">
+                  <ClipboardList className="w-8 h-8 mb-2 opacity-30" />
+                  <span className="text-xs">{search ? 'Aucun résultat' : 'Aucune mission'}</span>
+                </div>
+              ) : filteredMissions.slice(0, 7).map((m: any, i: number) => {
+                const s = STATUT[m.statut] || { label: m.statut, cls: 'text-slate-400 bg-slate-500/10 border-slate-500/20' };
+                return (
+                  <div key={i} className="flex items-center gap-3 px-6 py-4 hover:bg-white/3 transition-all">
+                    <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/6 flex items-center justify-center text-[9px] font-black text-slate-400 shrink-0">
+                      {getInitials(m.auditeur)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[10px] font-bold text-slate-200 truncate">{m.entity}</div>
+                      <div className="flex items-center gap-2 mt-0.5">
                         {m.zone && m.zone !== 'N/A' && (
-                          <div className="text-[10px] text-slate-400">{m.zone}</div>
+                          <span className="text-[8px] text-slate-600 flex items-center gap-0.5">
+                            <MapPin className="w-2 h-2" />{m.zone}
+                          </span>
                         )}
-                      </td>
-                      <td className="px-8 py-5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center text-[10px] font-bold text-slate-500">
-                            {getInitials(m.auditeur)}
-                          </div>
-                          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{m.auditeur}</span>
+                        <span className="text-[8px] text-slate-600">{m.auditeur}</span>
+                      </div>
+                    </div>
+                    <span className="text-[8px] font-black text-slate-600 uppercase hidden sm:block shrink-0">{m.type}</span>
+                    <span className={cn('text-[8px] font-bold uppercase px-2 py-0.5 rounded-full border shrink-0', s.cls)}>{s.label}</span>
+                    <span className="text-[10px] font-black font-mono w-9 text-right shrink-0"
+                      style={{ color: m.score > 0 ? SC(m.score) : '#334155' }}>
+                      {m.score > 0 ? `${m.score}%` : '—'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            {filteredMissions.length > 7 && (
+              <div className="px-5 py-3 border-t border-white/5 shrink-0">
+                <button onClick={() => navigate('/manager/missions')}
+                  className="w-full text-[9px] font-bold text-primary hover:underline flex items-center justify-center gap-1">
+                  +{filteredMissions.length - 7} missions <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </motion.div>
+
+          {/* Top auditeurs 3/12 */}
+          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.75 }}
+            className="bg-slate-900 border border-white/6 rounded-2xl p-6 flex flex-col">
+            <div className="flex items-center gap-2 mb-4 shrink-0">
+              <Users className="w-3.5 h-3.5 text-slate-500" />
+              <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Top auditeurs</span>
+            </div>
+            {loading ? (
+              <div className="space-y-2 flex-1">
+                {[...Array(5)].map((_, i) => <div key={i} className="h-12 bg-white/3 rounded-xl animate-pulse" />)}
+              </div>
+            ) : topAuditeurs.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center text-slate-700 text-xs">Aucune donnée</div>
+            ) : (
+              <div className="space-y-2 flex-1">
+                {topAuditeurs.slice(0, 5).map((a: any, i: number) => {
+                  const palette = ['#10b981','#6366f1','#f59e0b','#06b6d4','#ec4899'];
+                  const c = palette[i] || '#475569';
+                  return (
+                    <div key={a.id} className="flex items-center gap-3 p-4 bg-white/3 border border-white/4 rounded-xl hover:bg-white/5 transition-colors">
+                      <span className="text-[9px] font-black text-slate-700 w-3 shrink-0">{i+1}</span>
+                      <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xs font-black shrink-0"
+                        style={{ background:`${c}20`, color:c, border:`1px solid ${c}28` }}>
+                        {getInitials(a.name)}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-bold text-slate-300 truncate">{a.name}</div>
+                        <div className="text-[9px] text-slate-600 mt-0.5">{a.nbAudits ?? 0} audits</div>
+                      </div>
+                      <div className="flex flex-col items-end shrink-0">
+                        <span className="text-[10px] font-black font-mono" style={{ color: SC(a.score) }}>{a.score}%</span>
+                        <div className="w-14 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+                          <div className="h-full rounded-full" style={{ width:`${a.score}%`, background: SC(a.score) }} />
                         </div>
-                      </td>
-                      <td className="px-8 py-5">
-                        <span className="text-xs font-bold text-slate-500">{m.type}</span>
-                      </td>
-                      <td className="px-8 py-5">
-                        <div className="flex items-center gap-2">
-                          <div className={cn('w-1.5 h-1.5 rounded-full', s.dot)} />
-                          <span className={cn('text-xs font-bold', s.text)}>{s.label}</span>
-                        </div>
-                      </td>
-                      <td className="px-8 py-5">
-                        <span className={cn('text-sm font-mono font-black', scoreColor)}>
-                          {m.score > 0 ? `${m.score}%` : '—'}
-                        </span>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </motion.div>
+              </div>
+            )}
+            <button onClick={() => navigate('/manager/equipes')}
+              className="mt-4 w-full py-2 bg-white/3 border border-white/6 text-slate-400 rounded-xl text-[9px] font-bold hover:bg-white/6 hover:text-white transition-all flex items-center justify-center gap-1.5 shrink-0">
+              <Users className="w-3 h-3" />Voir toutes les équipes
+            </button>
+          </motion.div>
+
+        </div>
+      </div>
+
     </div>
   );
 };

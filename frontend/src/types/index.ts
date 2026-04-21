@@ -49,3 +49,5 @@ export interface ChecklistResponse {
   value: 'C' | 'NC' | 'NA';
   comment?: string;
 }
+
+

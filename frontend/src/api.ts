@@ -4,18 +4,12 @@
 
 import axios, { AxiosInstance } from 'axios';
 
-// ─────────────────────────────────────────
-//  Instance Axios — Vite utilise import.meta.env
-// ─────────────────────────────────────────
 const api: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:4000/api',
+  baseURL: '/api',
   timeout: 10_000,
   headers: { 'Content-Type': 'application/json' },
 });
 
-// ─────────────────────────────────────────
-//  Stockage tokens
-// ─────────────────────────────────────────
 export const tokenStorage = {
   getAccess:  ()          => localStorage.getItem('accessToken'),
   setAccess:  (t: string) => localStorage.setItem('accessToken', t),
@@ -27,9 +21,6 @@ export const tokenStorage = {
   },
 };
 
-// ─────────────────────────────────────────
-//  Intercepteur REQUEST — injecte le JWT
-// ─────────────────────────────────────────
 api.interceptors.request.use((config) => {
   const token = tokenStorage.getAccess();
   if (token && config.headers) {
@@ -38,9 +29,6 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// ─────────────────────────────────────────
-//  Intercepteur RESPONSE — refresh silencieux
-// ─────────────────────────────────────────
 let isRefreshing = false;
 let pendingQueue: Array<{ resolve: (v: string) => void; reject: (e: unknown) => void }> = [];
 
@@ -78,10 +66,7 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const { data } = await axios.post(
-          `${import.meta.env.VITE_API_URL || 'http://localhost:4000/api'}/auth/refresh`,
-          { refreshToken }
-        );
+        const { data } = await axios.post('/api/auth/refresh', { refreshToken });
         tokenStorage.setAccess(data.accessToken);
         processPendingQueue(null, data.accessToken);
         originalRequest.headers['Authorization'] = `Bearer ${data.accessToken}`;
@@ -100,10 +85,7 @@ api.interceptors.response.use(
   }
 );
 
-// ─────────────────────────────────────────
-//  Types
-// ─────────────────────────────────────────
-export type UserRole     = 'ADMIN' | 'MANAGER' | 'AUDITEUR' | 'SUPERVISEUR';
+export type UserRole      = 'ADMIN' | 'MANAGER' | 'AUDITEUR' | 'SUPERVISEUR';
 export type RequestStatus = 'PENDING' | 'ACCEPTED' | 'REFUSED';
 
 export interface User {
@@ -113,6 +95,8 @@ export interface User {
   role:                 UserRole;
   is_active:            boolean;
   must_change_password: boolean;
+  created_at:           string;
+  last_login?:          string;
 }
 
 export interface AuthResponse {
@@ -133,9 +117,6 @@ export interface RegistrationRequest {
   processed_at?:  string;
 }
 
-// ─────────────────────────────────────────
-//  AUTH
-// ─────────────────────────────────────────
 export const authApi = {
   login: async (email: string, password: string): Promise<AuthResponse> => {
     const { data } = await api.post<AuthResponse>('/auth/login', { email, password });
@@ -162,9 +143,6 @@ export const authApi = {
   },
 };
 
-// ─────────────────────────────────────────
-//  REGISTRATION REQUESTS
-// ─────────────────────────────────────────
 export const registrationApi = {
   submit: async (payload: {
     first_name:     string;
@@ -192,19 +170,26 @@ export const registrationApi = {
   },
 };
 
-// ─────────────────────────────────────────
-//  USERS
-// ─────────────────────────────────────────
 export const usersApi = {
   getAll: async (): Promise<User[]> => {
     const { data } = await api.get<User[]>('/users');
     return data;
   },
 
-  update: async (id: number, payload: Partial<Pick<User, 'role' | 'is_active'>>): Promise<User> => {
+  update: async (id: number, payload: Partial<Pick<User, 'name' | 'role' | 'is_active'>>): Promise<User> => {
     const { data } = await api.put<User>(`/users/${id}`, payload);
     return data;
+  },
+
+  resetPassword: async (id: number): Promise<{ temporaryPassword: string }> => {
+    const { data } = await api.post<{ temporaryPassword: string }>(`/users/${id}/reset-password`);
+    return data;
+  },
+
+  delete: async (id: number): Promise<void> => {
+    await api.delete(`/users/${id}`);
   },
 };
 
 export default api;
+

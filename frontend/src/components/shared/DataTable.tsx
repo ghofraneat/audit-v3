@@ -99,3 +99,5 @@ export function DataTable<T extends { id: string | number }>({ data, columns, on
     </div>
   );
 }
+
+

@@ -48,3 +48,4 @@ export async function getMe() {
 export async function changePassword(currentPassword, newPassword) {
   await api.post('/auth/change-password', { currentPassword, newPassword });
 }
+

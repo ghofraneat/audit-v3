@@ -67,3 +67,4 @@ export function RoleRoute({ roles }) {
 
   return <Outlet />;
 }
+

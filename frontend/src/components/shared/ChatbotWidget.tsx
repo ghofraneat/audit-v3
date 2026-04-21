@@ -307,3 +307,4 @@ export const ChatbotWidget: React.FC = () => {
     </>
   );
 };
+

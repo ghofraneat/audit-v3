@@ -26,6 +26,20 @@ async function addColIfMissing(table, col, definition) {
   }
 }
 
+// Ajoute NOW() pour toutes les colonnes timestamp manquantes (snake_case ET camelCase)
+async function pushAllTimestamps(table, cols, vals) {
+  const pairs = [
+    { snake: 'created_at', camel: 'createdAt' },
+    { snake: 'updated_at', camel: 'updatedAt' },
+  ];
+  for (const { snake, camel } of pairs) {
+    const hasSnake = await colExists(table, snake);
+    const hasCamel = await colExists(table, camel);
+    if (hasSnake) { cols.push(snake);         vals.push('NOW()'); }
+    if (hasCamel) { cols.push(`"${camel}"`);  vals.push('NOW()'); }
+  }
+}
+
 // ══════════════════════════════════════════════════════════════
 //  MIGRATIONS
 // ══════════════════════════════════════════════════════════════
@@ -83,7 +97,6 @@ const getCartographie = async (req, res) => {
     const eqTypeCol     = eqType     ? "COALESCE(e.type,'Équipement') AS type,"  : "'Équipement' AS type,";
     const eqStatutCol   = eqStatut   ? "COALESCE(e.statut,'OK')  AS statut,"    : "'OK' AS statut,";
 
-    // ── Zones ──────────────────────────────────────────────────
     const zones = await sequelize.query(`
       SELECT
         z.id,
@@ -109,11 +122,9 @@ const getCartographie = async (req, res) => {
       ORDER BY z.name
     `, { type: QueryTypes.SELECT });
 
-    // ── Lignes ─────────────────────────────────────────────────
     let lignes = [];
     try {
-      const eqLigneJoin = eqLigneId
-        ? `LEFT JOIN equipements e ON e.ligne_id = lp.id ${eqActiveJoin}` : '';
+      const eqLigneJoin   = eqLigneId ? `LEFT JOIN equipements e ON e.ligne_id = lp.id ${eqActiveJoin}` : '';
       const scoreSubWhere = eqLigneId ? 'WHERE e3.ligne_id = lp.id' : 'WHERE false';
       lignes = await sequelize.query(`
         SELECT
@@ -130,8 +141,6 @@ const getCartographie = async (req, res) => {
             ), 0
           )                            AS score_moyen,
           COUNT(DISTINCT p.id) FILTER (WHERE p.statut = 'EN_COURS') AS missions_actives,
-
-          -- ══ DONNÉES DERNIER AUDIT DE LA LIGNE ══
           (SELECT a_last.id
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -140,7 +149,6 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_id,
-
           (SELECT a_last.score
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -149,7 +157,6 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_score,
-
           (SELECT a_last.statut
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -158,7 +165,6 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_statut,
-
           (SELECT a_last.type_audit
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -167,7 +173,6 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_type,
-
           (SELECT a_last.completed_at
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -176,7 +181,6 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_date,
-
           (SELECT u.name
            FROM equipements e_last
            JOIN planifications p_last ON p_last.equipement_id = e_last.id
@@ -186,16 +190,12 @@ const getCartographie = async (req, res) => {
            ORDER BY a_last.completed_at DESC NULLS LAST, a_last.id DESC
            LIMIT 1
           ) AS last_audit_auditeur,
-
-          -- ══ NOMBRE TOTAL D'AUDITS SUR LA LIGNE ══
           (SELECT COUNT(DISTINCT a_cnt.id)
            FROM equipements e_cnt
            JOIN planifications p_cnt ON p_cnt.equipement_id = e_cnt.id
            JOIN audits a_cnt         ON a_cnt.planification_id = p_cnt.id
            WHERE e_cnt.ligne_id = lp.id
           ) AS total_audits,
-
-          -- ══ NON-CONFORMITÉS OUVERTES ══
           (SELECT COUNT(DISTINCT act.id)
            FROM equipements e_act
            JOIN planifications p_act ON p_act.equipement_id = e_act.id
@@ -205,8 +205,6 @@ const getCartographie = async (req, res) => {
              AND act.statut IN ('OUVERTE','EN_COURS')
              AND NOT act.is_ignored
           ) AS actions_ouvertes,
-
-          -- ══ PROCHAIN AUDIT PLANIFIÉ ══
           (SELECT p_next.date_planifiee
            FROM equipements e_next
            JOIN planifications p_next ON p_next.equipement_id = e_next.id
@@ -216,7 +214,6 @@ const getCartographie = async (req, res) => {
            ORDER BY p_next.date_planifiee ASC
            LIMIT 1
           ) AS next_audit_date
-
         FROM lignes_production lp
         ${eqLigneJoin}
         LEFT JOIN planifications p ON p.equipement_id = e.id
@@ -228,7 +225,6 @@ const getCartographie = async (req, res) => {
       console.warn('[carto] lignes skip:', err.message.slice(0, 80));
     }
 
-    // ── Équipements ────────────────────────────────────────────
     const equipements = await sequelize.query(`
       SELECT
         e.id, e.zone_id,
@@ -269,7 +265,6 @@ const getCartographie = async (req, res) => {
       ORDER BY e.zone_id, ${eqLigneOrder} e.name
     `, { type: QueryTypes.SELECT });
 
-    // ── Arbre ──────────────────────────────────────────────────
     const tree = zones.map(z => ({
       id:              z.id,
       name:            z.name,
@@ -293,7 +288,6 @@ const getCartographie = async (req, res) => {
           missionsActives: parseInt(l.missions_actives) || 0,
           totalAudits:     parseInt(l.total_audits)     || 0,
           actionsOuvertes: parseInt(l.actions_ouvertes) || 0,
-          // ── Dernier audit ──
           lastAudit: l.last_audit_id ? {
             id:       l.last_audit_id,
             score:    l.last_audit_score !== null ? parseInt(l.last_audit_score) : null,
@@ -314,7 +308,6 @@ const getCartographie = async (req, res) => {
         .map(mapEq),
     }));
 
-    // ── Stats globales ─────────────────────────────────────────
     const [g] = await sequelize.query(`
       SELECT
         COUNT(DISTINCT z.id)  AS total_zones,
@@ -384,20 +377,25 @@ function mapEq(e) {
 
 // ══════════════════════════════════════════════════════════════
 //  ZONES CRUD
+//  Gère snake_case (created_at) ET camelCase Sequelize ("createdAt")
 // ══════════════════════════════════════════════════════════════
 const createZone = async (req, res) => {
   try {
     await runMigrations().catch(() => {});
     const { name, code, description, color } = req.body;
     if (!name?.trim()) return res.status(400).json({ message: 'Nom requis.' });
+
     const hasIsActive = await colExists('zones', 'is_active');
-    const sql = hasIsActive
-      ? `INSERT INTO zones(name,code,description,color,is_active,created_at) VALUES(:name,:code,:desc,:color,true,NOW()) RETURNING id`
-      : `INSERT INTO zones(name,code,description,color,created_at) VALUES(:name,:code,:desc,:color,NOW()) RETURNING id`;
-    const [rows] = await sequelize.query(sql, {
-      replacements: { name, code: code||null, desc: description||null, color: color||'#10b981' },
-      type: QueryTypes.INSERT,
-    });
+    const cols   = ['name', 'code', 'description', 'color'];
+    const vals   = [':name', ':code', ':desc', ':color'];
+    const params = { name, code: code || null, desc: description || null, color: color || '#10b981' };
+
+    if (hasIsActive) { cols.push('is_active'); vals.push('true'); }
+    // Ajoute tous les timestamps (created_at/createdAt + updated_at/updatedAt)
+    await pushAllTimestamps('zones', cols, vals);
+
+    const sql = `INSERT INTO zones(${cols.join(',')}) VALUES(${vals.join(',')}) RETURNING id`;
+    const [rows] = await sequelize.query(sql, { replacements: params, type: QueryTypes.INSERT });
     return res.status(201).json({ message: 'Zone créée.', id: rows[0]?.id });
   } catch (err) {
     console.error('[carto] createZone:', err.message);
@@ -409,8 +407,8 @@ const updateZone = async (req, res) => {
   try {
     const { name, code, description, color } = req.body;
     await sequelize.query(
-      `UPDATE zones SET name=:name,code=:code,description=:desc,color=:color WHERE id=:id`,
-      { replacements: { name, code:code||null, desc:description||null, color:color||'#10b981', id:req.params.id }, type: QueryTypes.UPDATE }
+      `UPDATE zones SET name=:name, code=:code, description=:desc, color=:color WHERE id=:id`,
+      { replacements: { name, code: code || null, desc: description || null, color: color || '#10b981', id: req.params.id }, type: QueryTypes.UPDATE }
     );
     return res.status(200).json({ message: 'Mis à jour.' });
   } catch (err) { return res.status(500).json({ message: 'Erreur.', detail: err.message }); }
@@ -431,7 +429,7 @@ const deleteZone = async (req, res) => {
 };
 
 // ══════════════════════════════════════════════════════════════
-//  LIGNES CRUD
+//  LIGNES CRUD  — created_at existe dans lignes_production (créée par nous)
 // ══════════════════════════════════════════════════════════════
 const createLigne = async (req, res) => {
   try {
@@ -439,8 +437,9 @@ const createLigne = async (req, res) => {
     const { zone_id, name, code, statut } = req.body;
     if (!zone_id || !name?.trim()) return res.status(400).json({ message: 'zone_id et name requis.' });
     const [rows] = await sequelize.query(
-      `INSERT INTO lignes_production(zone_id,name,code,statut,is_active,created_at) VALUES(:zoneId,:name,:code,:statut,true,NOW()) RETURNING id`,
-      { replacements: { zoneId:zone_id, name, code:code||null, statut:statut||'ACTIVE' }, type: QueryTypes.INSERT }
+      `INSERT INTO lignes_production(zone_id,name,code,statut,is_active,created_at)
+       VALUES(:zoneId,:name,:code,:statut,true,NOW()) RETURNING id`,
+      { replacements: { zoneId: zone_id, name, code: code || null, statut: statut || 'ACTIVE' }, type: QueryTypes.INSERT }
     );
     return res.status(201).json({ message: 'Ligne créée.', id: rows[0]?.id });
   } catch (err) {
@@ -453,8 +452,8 @@ const updateLigne = async (req, res) => {
   try {
     const { name, code, statut } = req.body;
     await sequelize.query(
-      `UPDATE lignes_production SET name=:name,code=:code,statut=:statut WHERE id=:id`,
-      { replacements: { name, code:code||null, statut:statut||'ACTIVE', id:req.params.id }, type: QueryTypes.UPDATE }
+      `UPDATE lignes_production SET name=:name, code=:code, statut=:statut WHERE id=:id`,
+      { replacements: { name, code: code || null, statut: statut || 'ACTIVE', id: req.params.id }, type: QueryTypes.UPDATE }
     );
     return res.status(200).json({ message: 'Mis à jour.' });
   } catch (err) { return res.status(500).json({ message: 'Erreur.', detail: err.message }); }
@@ -470,24 +469,41 @@ const deleteLigne = async (req, res) => {
 
 // ══════════════════════════════════════════════════════════════
 //  ÉQUIPEMENTS CRUD
+//  Gère snake_case (created_at) ET camelCase Sequelize ("createdAt")
 // ══════════════════════════════════════════════════════════════
 const createEquipement = async (req, res) => {
   try {
     await runMigrations().catch(() => {});
     const { zone_id, ligne_id, name, identifier, type, description, ssh_host, ssh_user, ssh_port, ssh_key_path } = req.body;
     if (!zone_id || !name?.trim()) return res.status(400).json({ message: 'zone_id et name requis.' });
-    const [rows] = await sequelize.query(
-      `INSERT INTO equipements(zone_id,ligne_id,name,identifier,type,description,ssh_host,ssh_user,ssh_port,ssh_key_path,statut,is_active,created_at)
-       VALUES(:zoneId,:ligneId,:name,:ident,:type,:desc,:sshHost,:sshUser,:sshPort,:sshKey,'OK',true,NOW()) RETURNING id`,
-      {
-        replacements: {
-          zoneId:zone_id, ligneId:ligne_id||null, name,
-          ident:identifier||null, type:type||'Équipement', desc:description||null,
-          sshHost:ssh_host||null, sshUser:ssh_user||null, sshPort:ssh_port||22, sshKey:ssh_key_path||null,
-        },
-        type: QueryTypes.INSERT,
-      }
-    );
+
+    const hasSshKeyPath = await colExists('equipements', 'ssh_key_path');
+
+    const cols   = ['zone_id','ligne_id','name','identifier','type','description','ssh_host','ssh_user','ssh_port','statut','is_active'];
+    const vals   = [':zoneId',':ligneId',':name',':ident',':type',':desc',':sshHost',':sshUser',':sshPort',"'OK'",'true'];
+    const params = {
+      zoneId:  zone_id,
+      ligneId: ligne_id || null,
+      name,
+      ident:   identifier || null,
+      type:    type || 'Équipement',
+      desc:    description || null,
+      sshHost: ssh_host || null,
+      sshUser: ssh_user || null,
+      sshPort: ssh_port || 22,
+    };
+
+    if (hasSshKeyPath) {
+      cols.push('ssh_key_path');
+      vals.push(':sshKey');
+      params.sshKey = ssh_key_path || null;
+    }
+
+    // Ajoute tous les timestamps (created_at/createdAt + updated_at/updatedAt)
+    await pushAllTimestamps('equipements', cols, vals);
+
+    const sql = `INSERT INTO equipements(${cols.join(',')}) VALUES(${vals.join(',')}) RETURNING id`;
+    const [rows] = await sequelize.query(sql, { replacements: params, type: QueryTypes.INSERT });
     return res.status(201).json({ message: 'Équipement créé.', id: rows[0]?.id });
   } catch (err) {
     console.error('[carto] createEquipement:', err.message);
@@ -498,19 +514,25 @@ const createEquipement = async (req, res) => {
 const updateEquipement = async (req, res) => {
   try {
     const { name, identifier, type, description, statut, ssh_host, ssh_user, ssh_port, ssh_key_path, ligne_id } = req.body;
-    await sequelize.query(
-      `UPDATE equipements SET name=:name,identifier=:ident,type=:type,description=:desc,
-       statut=:statut,ssh_host=:sshHost,ssh_user=:sshUser,ssh_port=:sshPort,ssh_key_path=:sshKey,ligne_id=:ligneId
-       WHERE id=:id`,
-      {
-        replacements: {
-          name, ident:identifier||null, type:type||'Équipement', desc:description||null,
-          statut:statut||'OK', sshHost:ssh_host||null, sshUser:ssh_user||null,
-          sshPort:ssh_port||22, sshKey:ssh_key_path||null, ligneId:ligne_id||null, id:req.params.id,
-        },
-        type: QueryTypes.UPDATE,
-      }
-    );
+    const hasSshKeyPath = await colExists('equipements', 'ssh_key_path');
+
+    let sql = `UPDATE equipements SET
+      name=:name, identifier=:ident, type=:type, description=:desc,
+      statut=:statut, ssh_host=:sshHost, ssh_user=:sshUser,
+      ssh_port=:sshPort, ligne_id=:ligneId`;
+
+    const params = {
+      name, ident: identifier || null, type: type || 'Équipement',
+      desc: description || null, statut: statut || 'OK',
+      sshHost: ssh_host || null, sshUser: ssh_user || null,
+      sshPort: ssh_port || 22, ligneId: ligne_id || null,
+      id: req.params.id,
+    };
+
+    if (hasSshKeyPath) { sql += ', ssh_key_path=:sshKey'; params.sshKey = ssh_key_path || null; }
+    sql += ' WHERE id=:id';
+
+    await sequelize.query(sql, { replacements: params, type: QueryTypes.UPDATE });
     return res.status(200).json({ message: 'Mis à jour.' });
   } catch (err) { return res.status(500).json({ message: 'Erreur.', detail: err.message }); }
 };

@@ -77,13 +77,12 @@ const updateMe = async (req, res) => {
 };
 
 // ══════════════════════════════════════════════════════════════
-//  POST /api/users/me/photo  — upload photo de profil
+//  POST /api/users/me/photo
 // ══════════════════════════════════════════════════════════════
 const uploadPhoto = async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'Aucun fichier reçu.' });
 
-    // Supprimer l'ancienne photo si existante
     const [current] = await sequelize.query(
       `SELECT photo_url FROM users WHERE id = :id`,
       { replacements: { id: req.user.id }, type: QueryTypes.SELECT }
@@ -94,7 +93,6 @@ const uploadPhoto = async (req, res) => {
     }
 
     const photoUrl = `/uploads/photos/${req.file.filename}`;
-
     await sequelize.query(
       `UPDATE users SET photo_url = :url WHERE id = :id`,
       { replacements: { url: photoUrl, id: req.user.id }, type: QueryTypes.UPDATE }
@@ -108,7 +106,7 @@ const uploadPhoto = async (req, res) => {
 };
 
 // ══════════════════════════════════════════════════════════════
-//  ADMIN — routes existantes
+//  GET /api/users  — ADMIN
 // ══════════════════════════════════════════════════════════════
 const getAll = async (req, res) => {
   try {
@@ -123,6 +121,9 @@ const getAll = async (req, res) => {
   }
 };
 
+// ══════════════════════════════════════════════════════════════
+//  PUT /api/users/:id  — ADMIN
+// ══════════════════════════════════════════════════════════════
 const update = async (req, res) => {
   try {
     const { id } = req.params;
@@ -141,25 +142,58 @@ const update = async (req, res) => {
   }
 };
 
+// ══════════════════════════════════════════════════════════════
+//  POST /api/users/:id/reset-password  — ADMIN
+// ══════════════════════════════════════════════════════════════
 const resetPassword = async (req, res) => {
   try {
     const { id } = req.params;
+
+    // Récupère les infos de l'utilisateur
+    const [user] = await sequelize.query(
+      `SELECT name, email, role FROM users WHERE id = :id`,
+      { replacements: { id }, type: QueryTypes.SELECT }
+    );
+    if (!user) return res.status(404).json({ message: 'Utilisateur introuvable.' });
+
     const temporaryPassword = crypto.randomBytes(5).toString('hex') + 'A1!';
     const hash = await bcrypt.hash(temporaryPassword, 12);
+
     await sequelize.query(
       `UPDATE users SET password_hash = :hash, must_change_password = true WHERE id = :id`,
       { replacements: { hash, id }, type: QueryTypes.UPDATE }
     );
+
     await sequelize.query(
       `UPDATE refresh_tokens SET revoked = true WHERE user_id = :id`,
       { replacements: { id }, type: QueryTypes.UPDATE }
     );
+
+    // Envoi de l'email avec le mot de passe temporaire
+    try {
+      const nameParts = user.name.trim().split(' ');
+      await sendWelcomeEmail({
+        to:                user.email,
+        firstName:         nameParts[0],
+        lastName:          nameParts.slice(1).join(' ') || '',
+        role:              user.role,
+        temporaryPassword,
+      });
+      console.log(`✅ Email reset envoyé à ${user.email}`);
+    } catch (emailErr) {
+      console.error('⚠️ Email non envoyé :', emailErr.message);
+    }
+
     return res.status(200).json({ temporaryPassword });
   } catch (err) {
+    console.error('[resetPassword]:', err.message);
     return res.status(500).json({ message: 'Erreur interne.' });
   }
 };
 
+// ══════════════════════════════════════════════════════════════
+//  DELETE /api/users/:id  — ADMIN
+// ══════════════════════════════════════════════════════════════
 const deleteUser = async (req, res) => {
   try {
     const { id } = req.params;
@@ -173,29 +207,43 @@ const deleteUser = async (req, res) => {
   }
 };
 
+// ══════════════════════════════════════════════════════════════
+//  POST /api/users/add  — ADMIN
+// ══════════════════════════════════════════════════════════════
 const addUser = async (req, res) => {
   try {
     const { name, email, role } = req.body;
     if (!name || !email || !role)
       return res.status(400).json({ message: 'Nom, email et rôle sont obligatoires.' });
+
     const [existing] = await sequelize.query(
       `SELECT id FROM users WHERE email = :email LIMIT 1`,
       { replacements: { email: email.toLowerCase().trim() }, type: QueryTypes.SELECT }
     );
     if (existing) return res.status(409).json({ message: 'Cet email est déjà utilisé.' });
+
     const temporaryPassword = crypto.randomBytes(5).toString('hex') + 'A1!';
     const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+
     await sequelize.query(
       `INSERT INTO users (name, email, role, password_hash, is_active, must_change_password, created_at)
        VALUES (:name, :email, :role, :passwordHash, true, true, NOW())`,
       { replacements: { name: name.trim(), email: email.toLowerCase().trim(), role, passwordHash }, type: QueryTypes.INSERT }
     );
+
     try {
       const nameParts = name.trim().split(' ');
-      await sendWelcomeEmail({ to: email.toLowerCase().trim(), firstName: nameParts[0], lastName: nameParts.slice(1).join(' ') || '', role, temporaryPassword });
+      await sendWelcomeEmail({
+        to:                email.toLowerCase().trim(),
+        firstName:         nameParts[0],
+        lastName:          nameParts.slice(1).join(' ') || '',
+        role,
+        temporaryPassword,
+      });
     } catch (emailErr) {
       console.error('⚠️ Email non envoyé :', emailErr.message);
     }
+
     return res.status(201).json({ message: `Utilisateur ${name} créé.`, temporaryPassword });
   } catch (err) {
     return res.status(500).json({ message: 'Erreur lors de la création.' });

@@ -140,3 +140,5 @@ export const CartoMap: React.FC<CartoMapProps> = ({ zones, onZoneSelect }) => {
     </div>
   );
 };
+
+

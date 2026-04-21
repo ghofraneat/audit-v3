@@ -2,7 +2,7 @@
 import axios from 'axios';
 
 // ✅ Correction : port 4000, pas de /v1
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+const BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 const api = axios.create({
   baseURL: BASE_URL,
@@ -92,3 +92,6 @@ export function getAccessToken()       { return _accessToken; }
 export function removeAccessToken()    { _accessToken = null; }
 
 export default api;
+
+
+

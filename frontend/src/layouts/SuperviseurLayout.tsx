@@ -43,3 +43,4 @@ export const SuperviseurLayout: React.FC = () => {
     </div>
   );
 };
+

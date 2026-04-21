@@ -2,7 +2,7 @@
 // Middleware JWT + RoleGuard
 
 const { verifyAccessToken } = require('../utils/jwt');
-const pool = require('../config/database');
+const sequelize = require('../config/database');
 
 /**
  * authMiddleware
@@ -23,12 +23,11 @@ async function authMiddleware(req, res, next) {
     const decoded = verifyAccessToken(token);
 
     // Vérifie que l'utilisateur existe toujours et est actif
-    const result = await pool.query(
-      'SELECT id, name, email, role, is_active FROM users WHERE id = $1',
-      [decoded.id]
-    );
-
-    const user = result.rows[0];
+    const [users] = await sequelize.query(
+  'SELECT id, name, email, role, is_active FROM users WHERE id = :id',
+  { replacements: { id: decoded.id } }
+);
+const user = users[0];
 
     if (!user) {
       return res.status(401).json({ error: 'Utilisateur introuvable', code: 401 });

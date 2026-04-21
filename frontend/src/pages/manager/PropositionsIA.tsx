@@ -7,6 +7,7 @@ import {
   ChevronDown, ChevronUp, Clock, TriangleAlert,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useNavigate } from 'react-router-dom'; // ← AJOUTÉ
 import { cn } from '../../lib/utils';
 import api from '../../api';
 
@@ -113,6 +114,14 @@ const GRAVITE_CONFIG: Record<Gravite, {
 
 const GRAVITE_ORDER: Gravite[] = ['CRITIQUE', 'AMELIORATION', 'PREVENTIF', 'QUALITE'];
 
+// Mapping gravité IA → type action tracker
+const TYPE_MAP: Record<Gravite, string> = {
+  CRITIQUE:     'CORRECTIVE',
+  AMELIORATION: 'AMELIORATION',
+  PREVENTIF:    'PREVENTIVE',
+  QUALITE:      'AMELIORATION',
+};
+
 // ── Carte recommandation ───────────────────────────────────────
 const RecommandationCard: React.FC<{
   rec: Recommandation;
@@ -120,7 +129,8 @@ const RecommandationCard: React.FC<{
   onDismiss: (id: number) => void;
   dismissed: boolean;
   validated: boolean;
-}> = ({ rec, onValidate, onDismiss, dismissed, validated }) => {
+  creating: boolean; // ← AJOUTÉ : indique si la création est en cours
+}> = ({ rec, onValidate, onDismiss, dismissed, validated, creating }) => {
   const [expanded, setExpanded] = useState(rec.gravite === 'CRITIQUE');
   const cfg = GRAVITE_CONFIG[rec.gravite];
 
@@ -166,7 +176,7 @@ const RecommandationCard: React.FC<{
             )}
             {validated && (
               <span className="flex items-center gap-1 px-2 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[9px] font-bold rounded-md">
-                <CheckCircle2 style={{ width: 10, height: 10 }} />Pris en compte
+                <CheckCircle2 style={{ width: 10, height: 10 }} />Action créée ✓
               </span>
             )}
           </div>
@@ -207,6 +217,14 @@ const RecommandationCard: React.FC<{
                 {rec.description}
               </p>
 
+              {/* Action suggérée */}
+              {rec.action_suggeree && (
+                <div className="bg-white dark:bg-white/5 border border-slate-100 dark:border-white/8 rounded-xl px-4 py-3">
+                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Action suggérée</p>
+                  <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">{rec.action_suggeree}</p>
+                </div>
+              )}
+
               {/* Barre de confiance */}
               <div>
                 <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">
@@ -228,15 +246,19 @@ const RecommandationCard: React.FC<{
               {!validated && (
                 <div className="flex gap-2.5">
                   <button
-                    onClick={() => onValidate(rec)}
-                    className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-emerald-500 text-white rounded-xl text-xs font-bold hover:bg-emerald-600 transition-all shadow-sm"
+                    onClick={(e) => { e.stopPropagation(); onValidate(rec); }}
+                    disabled={creating}
+                    className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-emerald-500 text-white rounded-xl text-xs font-bold hover:bg-emerald-600 transition-all shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    <CheckCircle2 style={{ width: 14, height: 14 }} />
-                    {cfg.btnLabel}
+                    {creating
+                      ? <><Loader2 style={{ width: 14, height: 14 }} className="animate-spin" />Création en cours...</>
+                      : <><CheckCircle2 style={{ width: 14, height: 14 }} />{cfg.btnLabel}</>
+                    }
                   </button>
                   <button
-                    onClick={() => onDismiss(rec.id)}
-                    className="px-4 py-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-400 rounded-xl text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-200 dark:hover:border-rose-500/20 transition-all"
+                    onClick={(e) => { e.stopPropagation(); onDismiss(rec.id); }}
+                    disabled={creating}
+                    className="px-4 py-2.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-400 rounded-xl text-xs font-bold hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-500 hover:border-rose-200 dark:hover:border-rose-500/20 transition-all disabled:opacity-40"
                   >
                     <X style={{ width: 14, height: 14 }} />
                   </button>
@@ -254,12 +276,14 @@ const RecommandationCard: React.FC<{
 // PAGE PRINCIPALE
 // ══════════════════════════════════════════════════════════════
 export const PropositionsIA: React.FC = () => {
+  const navigate = useNavigate(); // ← AJOUTÉ
+
   const [data,       setData]       = useState<AIResponse | null>(null);
   const [loading,    setLoading]    = useState(false);
   const [error,      setError]      = useState('');
   const [dismissed,  setDismissed]  = useState<Set<number>>(new Set());
   const [validated,  setValidated]  = useState<Set<number>>(new Set());
-  const [validating, setValidating] = useState<number | null>(null);
+  const [validating, setValidating] = useState<number | null>(null); // id en cours de création
   const [activeFilters, setActiveFilters] = useState<Set<Gravite>>(new Set(GRAVITE_ORDER));
 
   const fetchRecommendations = useCallback(async () => {
@@ -276,19 +300,33 @@ export const PropositionsIA: React.FC = () => {
 
   useEffect(() => { fetchRecommendations(); }, [fetchRecommendations]);
 
+  // ── Créer une action réelle dans le tracker ─────────────────
   const handleValidate = async (rec: Recommandation) => {
     setValidating(rec.id);
     try {
-      await api.patch(`/ai/recommendations/${rec.id}/valider`, {
-        titre: rec.titre,
-        gravite: rec.gravite,
-        action_suggeree: rec.action_suggeree,
+      await api.post('/actions', {
+        description:       rec.titre,
+        type:              TYPE_MAP[rec.gravite],
+        statut:            'OUVERTE',
+        zone:              rec.zone !== 'N/A' ? rec.zone : null,
+        source:            'IA',
+        recommandation_id: rec.id,
       });
+
+      // Marquer comme validé (badge vert)
       setValidated(prev => new Set([...prev, rec.id]));
-    } catch {
-      // silencieux — on marque quand même localement
+
+      // Rediriger vers Mon Tracker après 800ms
+      setTimeout(() => navigate('/manager/tracker'), 800);
+
+    } catch (err: any) {
+      console.error('Erreur création action:', err);
+      // On marque quand même localement et on redirige
       setValidated(prev => new Set([...prev, rec.id]));
-    } finally { setValidating(null); }
+      setTimeout(() => navigate('/manager/tracker'), 800);
+    } finally {
+      setValidating(null);
+    }
   };
 
   const handleDismiss = (id: number) => {
@@ -307,13 +345,11 @@ export const PropositionsIA: React.FC = () => {
   const resume   = data?.resume;
   const contexte = data?.contexte_utilise;
 
-  // Compter par gravité (non dismissed)
   const counts = GRAVITE_ORDER.reduce((acc, g) => {
     acc[g] = recs.filter(r => r.gravite === g && !dismissed.has(r.id)).length;
     return acc;
   }, {} as Record<Gravite, number>);
 
-  // Grouper par gravité
   const grouped = GRAVITE_ORDER.reduce((acc, g) => {
     acc[g] = recs.filter(r => r.gravite === g && !dismissed.has(r.id) && activeFilters.has(g));
     return acc;
@@ -343,7 +379,6 @@ export const PropositionsIA: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Badge modèle */}
           <div className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-dark-surface border border-slate-200 dark:border-white/8 rounded-2xl">
             <BrainCircuit style={{ width: 16, height: 16, color: 'var(--color-text-info)' }} />
             <div>
@@ -352,7 +387,6 @@ export const PropositionsIA: React.FC = () => {
             </div>
           </div>
 
-          {/* Bouton actualiser */}
           <button
             onClick={fetchRecommendations}
             disabled={loading}
@@ -445,7 +479,7 @@ export const PropositionsIA: React.FC = () => {
           </div>
           <div className="text-center">
             <p className="text-sm font-bold text-slate-800 dark:text-white">Analyse en cours...</p>
-            <p className="text-xs text-slate-400 mt-1">Claude analyse vos audits, scores, actions et tendances</p>
+            <p className="text-xs text-slate-400 mt-1">L'IA analyse vos audits, scores, actions et tendances</p>
           </div>
           <div className="flex gap-2 mt-2">
             {['Audits', 'Actions', 'Zones', 'Tendances'].map((step, i) => (
@@ -484,7 +518,6 @@ export const PropositionsIA: React.FC = () => {
 
             return (
               <div key={g} className="space-y-3">
-                {/* Section header */}
                 <div className="flex items-center gap-3">
                   <div className={cn('w-2 h-2 rounded-full', cfg.dot)} />
                   <h2 className="text-xs font-black uppercase tracking-widest text-slate-500 dark:text-slate-400">
@@ -494,7 +527,6 @@ export const PropositionsIA: React.FC = () => {
                   <span className="text-[9px] font-bold text-slate-400">{items.length}</span>
                 </div>
 
-                {/* Cards */}
                 <AnimatePresence mode="popLayout">
                   {items.map(rec => (
                     <RecommandationCard
@@ -504,6 +536,7 @@ export const PropositionsIA: React.FC = () => {
                       onDismiss={handleDismiss}
                       dismissed={dismissed.has(rec.id)}
                       validated={validated.has(rec.id)}
+                      creating={validating === rec.id} // ← AJOUTÉ
                     />
                   ))}
                 </AnimatePresence>
@@ -523,7 +556,7 @@ export const PropositionsIA: React.FC = () => {
         </div>
       )}
 
-      {/* ÉTAT VIDE (pas encore lancé ou aucun résultat) */}
+      {/* ÉTAT VIDE */}
       {!loading && !error && recs.length === 0 && data && (
         <div className="bg-white dark:bg-dark-surface border border-slate-100 dark:border-white/8 rounded-3xl p-16 text-center">
           <div className="w-14 h-14 rounded-2xl bg-slate-50 dark:bg-white/5 flex items-center justify-center mx-auto mb-4">
@@ -536,3 +569,4 @@ export const PropositionsIA: React.FC = () => {
     </div>
   );
 };
+

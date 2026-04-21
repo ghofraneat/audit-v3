@@ -58,10 +58,9 @@ interface AuditData {
   nbCriteres?: number;
 }
 
-// ── Props étendu avec sshInfo du QR ──────────────────────────
 interface SshInfo {
-  ip:       string;
-  user?:    string;
+  ip:        string;
+  user?:     string;
   password?: string;
 }
 
@@ -75,8 +74,8 @@ const SSHConsole: React.FC<{
   readonly: boolean;
   onResult: (res: SSHResult) => void;
 }> = ({ critere, auditId, sshInfo, readonly, onResult }) => {
-  const [running,  setRunning]  = useState(false);
-  const [result,   setResult]   = useState<SSHResult | null>(
+  const [running, setRunning] = useState(false);
+  const [result,  setResult]  = useState<SSHResult | null>(
     critere.sshOutput ? {
       success:     critere.modeSaisie === 'SSH',
       output:      critere.sshOutput,
@@ -88,7 +87,7 @@ const SSHConsole: React.FC<{
       error:       null,
     } : null
   );
-  const [showCmd,  setShowCmd]  = useState(false);
+  const [showCmd, setShowCmd] = useState(false);
   const outputRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -307,31 +306,43 @@ const PhotoUpload: React.FC<{
 // ══════════════════════════════════════════════════════════════
 const CritereRow: React.FC<{
   critere:       Critere;
-  auditId:       number;
+  auditId:       number | null;   // ✅ peut être null si audit pas encore lancé
   sshInfo?:      SshInfo | null;
   auditeurs:     { id: number; name: string }[];
   onUpdate:      (id: number, reponse: Reponse, commentaire: string, photoUrls?: string[]) => void;
   onActionAdded: () => void;
   readonly:      boolean;
 }> = ({ critere, auditId, sshInfo, auditeurs, onUpdate, onActionAdded, readonly }) => {
-  const [saving,         setSaving]        = useState(false);
-  const [showComment,    setShowComment]   = useState(!!critere.commentaire);
-  const [showAction,     setShowAction]    = useState(false);
-  const [showPhotos,     setShowPhotos]    = useState(false);
-  const [showSSH,        setShowSSH]       = useState(false);
-  const [commentaire,    setCommentaire]   = useState(critere.commentaire || '');
-  const [localReponse,   setLocalReponse]  = useState<Reponse>(critere.reponse);
-  const [photoUrls,      setPhotoUrls]     = useState<string[]>(critere.photoUrls || []);
-  const [actionForm,     setActionForm]    = useState({ description: '', responsable_id: '', date_limite: '', type: 'CORRECTIVE' });
-  const [savingAction,   setSavingAction]  = useState(false);
+  const [saving,         setSaving]         = useState(false);
+  const [showComment,    setShowComment]    = useState(!!critere.commentaire);
+  const [showAction,     setShowAction]     = useState(false);
+  const [showPhotos,     setShowPhotos]     = useState(false);
+  const [showSSH,        setShowSSH]        = useState(false);
+  const [commentaire,    setCommentaire]    = useState(critere.commentaire || '');
+  const [localReponse,   setLocalReponse]   = useState<Reponse>(critere.reponse);
+  const [photoUrls,      setPhotoUrls]      = useState<string[]>(critere.photoUrls || []);
+  const [actionForm,     setActionForm]     = useState({ description: '', responsable_id: '', date_limite: '', type: 'CORRECTIVE' });
+  const [savingAction,   setSavingAction]   = useState(false);
   const [actionFeedback, setActionFeedback] = useState('');
 
   const isSSH = critere.modeVerification === 'SSH';
+
+  // ✅ FIX : si l'audit n'est pas encore lancé (auditId null), on interdit juste les saves API
+  // mais on laisse l'UI réactive pour la visualisation
+  const canSaveToAPI = !readonly && auditId !== null;
 
   const handleReponse = async (r: Reponse) => {
     if (readonly || saving) return;
     const newR = localReponse === r ? null : r;
     setLocalReponse(newR);
+
+    // ✅ Si pas d'auditId encore (audit pas lancé), on met à jour localement seulement
+    if (!auditId) {
+      onUpdate(critere.id, newR, commentaire);
+      if (newR === 'NON_CONFORME') setShowComment(true);
+      return;
+    }
+
     setSaving(true);
     try {
       await api.patch(`/planification/audit/${auditId}/critere/${critere.id}`, {
@@ -344,7 +355,7 @@ const CritereRow: React.FC<{
   };
 
   const handleSaveComment = async () => {
-    if (!localReponse) return;
+    if (!localReponse || !auditId) return;
     setSaving(true);
     try {
       await api.patch(`/planification/audit/${auditId}/critere/${critere.id}`, { reponse: localReponse, commentaire });
@@ -360,7 +371,7 @@ const CritereRow: React.FC<{
   };
 
   const handleAddAction = async () => {
-    if (!actionForm.description.trim()) return;
+    if (!actionForm.description.trim() || !auditId) return;
     setSavingAction(true);
     try {
       await api.post(`/planification/audit/${auditId}/action`, { ...actionForm, critere_ref: critere.libelle.slice(0, 80) });
@@ -399,8 +410,9 @@ const CritereRow: React.FC<{
           {critere.instruction && (
             <p className="text-[10px] text-slate-400 italic mt-0.5">{critere.instruction}</p>
           )}
-          {/* SSH Console — visible si SSH et (déjà exécuté OU ouvert manuellement) */}
-          {isSSH && (showSSH || critere.sshOutput) && (
+
+          {/* SSH Console — uniquement si auditId disponible */}
+          {isSSH && auditId && (showSSH || critere.sshOutput) && (
             <SSHConsole
               critere={critere}
               auditId={auditId}
@@ -409,15 +421,23 @@ const CritereRow: React.FC<{
               onResult={handleSSHResult}
             />
           )}
-          {isSSH && !showSSH && !critere.sshOutput && (
+          {isSSH && auditId && !showSSH && !critere.sshOutput && (
             <button onClick={() => setShowSSH(true)}
               className="mt-1.5 flex items-center gap-1.5 text-[10px] text-violet-400 hover:text-violet-300 font-bold transition-all">
               <Terminal className="w-3 h-3" />Ouvrir console SSH
             </button>
           )}
+          {/* ✅ Message si SSH mais audit pas encore lancé */}
+          {isSSH && !auditId && (
+            <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-amber-400/70 italic">
+              <Terminal className="w-3 h-3 shrink-0" />Console SSH disponible après lancement de l'audit
+            </div>
+          )}
+
           {showComment && !readonly && (
             <div className="mt-2 flex gap-2">
-              <input value={commentaire} onChange={e => setCommentaire(e.target.value)} onBlur={handleSaveComment}
+              <input value={commentaire} onChange={e => setCommentaire(e.target.value)}
+                onBlur={handleSaveComment}
                 placeholder="Commentaire..."
                 className="flex-1 px-3 py-1.5 bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg text-xs outline-none focus:border-primary dark:text-slate-200" />
               {saving && <Loader2 className="w-4 h-4 animate-spin text-primary self-center shrink-0" />}
@@ -428,7 +448,7 @@ const CritereRow: React.FC<{
               💬 {critere.commentaire}
             </div>
           )}
-          {showPhotos && (
+          {showPhotos && auditId && (
             <PhotoUpload auditId={auditId} critereId={critere.id}
               existingUrls={photoUrls} readonly={readonly}
               onUploaded={urls => { setPhotoUrls(urls); onUpdate(critere.id, localReponse, commentaire, urls); }}
@@ -440,9 +460,11 @@ const CritereRow: React.FC<{
             </span>
           )}
         </div>
+
+        {/* ✅ FIX PRINCIPAL : boutons toujours visibles si !readonly (peu importe auditId) */}
         {!readonly && (
           <div className="flex items-center gap-1 shrink-0">
-            {isSSH && (
+            {isSSH && auditId && (
               <button onClick={() => setShowSSH(v => !v)}
                 className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border',
                   showSSH
@@ -484,32 +506,36 @@ const CritereRow: React.FC<{
               )} title="Commentaire">
               <MessageSquare className="w-4 h-4" />
             </button>
-            <button onClick={() => setShowPhotos(v => !v)}
-              className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
-                photoUrls.length > 0
-                  ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
-                  : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400 hover:border-blue-400 hover:text-blue-400'
-              )} title="Photos">
-              <ImageIcon className="w-4 h-4" />
-              {photoUrls.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white text-[8px] font-black rounded-full flex items-center justify-center">
-                  {photoUrls.length}
-                </span>
-              )}
-            </button>
-            <button onClick={() => setShowAction(v => !v)}
-              className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
-                critere.nbActions > 0
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-400'
-                  : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400 hover:border-amber-400 hover:text-amber-400'
-              )} title="Action">
-              <Flag className="w-4 h-4" />
-              {critere.nbActions > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-white text-[8px] font-black rounded-full flex items-center justify-center">
-                  {critere.nbActions}
-                </span>
-              )}
-            </button>
+            {auditId && (
+              <button onClick={() => setShowPhotos(v => !v)}
+                className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
+                  photoUrls.length > 0
+                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
+                    : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400 hover:border-blue-400 hover:text-blue-400'
+                )} title="Photos">
+                <ImageIcon className="w-4 h-4" />
+                {photoUrls.length > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-blue-500 text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                    {photoUrls.length}
+                  </span>
+                )}
+              </button>
+            )}
+            {auditId && (
+              <button onClick={() => setShowAction(v => !v)}
+                className={cn('w-9 h-9 rounded-xl flex items-center justify-center transition-all border relative',
+                  critere.nbActions > 0
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-400'
+                    : 'bg-white dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400 hover:border-amber-400 hover:text-amber-400'
+                )} title="Action">
+                <Flag className="w-4 h-4" />
+                {critere.nbActions > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                    {critere.nbActions}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         )}
         {readonly && localReponse && (
@@ -521,7 +547,8 @@ const CritereRow: React.FC<{
           </span>
         )}
       </div>
-      {showAction && !readonly && (
+
+      {showAction && !readonly && auditId && (
         <div className="mx-4 mb-3 p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl space-y-3">
           <div className="text-[10px] font-bold text-amber-400 uppercase tracking-widest flex items-center gap-2">
             <Flag className="w-3 h-3" />Signaler une action
@@ -550,21 +577,20 @@ const CritereRow: React.FC<{
 export const AuditExecution: React.FC<{
   planifId: number;
   onBack:   () => void;
-  sshInfo?: SshInfo | null;   // ← reçu depuis QR scan
+  sshInfo?: SshInfo | null;
 }> = ({ planifId, onBack, sshInfo }) => {
-  const [data,         setData]        = useState<AuditData | null>(null);
-  const [loading,      setLoading]     = useState(true);
-  const [launching,    setLaunching]   = useState(false);
-  const [cloturer,     setCloturer]    = useState(false);
-  const [runningAll,   setRunningAll]  = useState(false);
-  const [obsText,      setObsText]     = useState('');
-  const [showCloture,  setShowCloture] = useState(false);
-  const [error,        setError]       = useState('');
-  const [openCats,     setOpenCats]    = useState<Record<string, boolean>>({});
-  const [activeTab,    setActiveTab]   = useState<'all' | 'manuel' | 'ssh'>('all');
-  const [sshRunResult, setSSHRunResult] = useState<{ total: number; ok: number; nok: number; errors: number } | null>(null);
-  const [auditeurs,    setAuditeurs]   = useState<{ id: number; name: string }[]>([]);
-  // Bannière SSH auto
+  const [data,          setData]         = useState<AuditData | null>(null);
+  const [loading,       setLoading]      = useState(true);
+  const [launching,     setLaunching]    = useState(false);
+  const [cloturer,      setCloturer]     = useState(false);
+  const [runningAll,    setRunningAll]   = useState(false);
+  const [obsText,       setObsText]      = useState('');
+  const [showCloture,   setShowCloture]  = useState(false);
+  const [error,         setError]        = useState('');
+  const [openCats,      setOpenCats]     = useState<Record<string, boolean>>({});
+  const [activeTab,     setActiveTab]    = useState<'all' | 'manuel' | 'ssh'>('all');
+  const [sshRunResult,  setSSHRunResult] = useState<{ total: number; ok: number; nok: number; errors: number } | null>(null);
+  const [auditeurs,     setAuditeurs]    = useState<{ id: number; name: string }[]>([]);
   const [sshAutoStatus, setSSHAutoStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
 
   const load = useCallback(async () => {
@@ -587,14 +613,13 @@ export const AuditExecution: React.FC<{
     }).catch(() => {});
   }, []);
 
-  // ── SSH AUTO au lancement si sshInfo fourni depuis QR ────────
+  // SSH auto au lancement si sshInfo fourni
   useEffect(() => {
     if (!sshInfo?.ip || !data?.auditId || data.auditStatut !== 'EN_COURS') return;
 
     const sshCriteres = Object.values(data.categories).flat().filter(c => c.modeVerification === 'SSH');
     if (sshCriteres.length === 0) return;
 
-    // Lancer SSH automatiquement 1 seule fois
     const runAuto = async () => {
       setSSHAutoStatus('running');
       try {
@@ -615,14 +640,13 @@ export const AuditExecution: React.FC<{
           errors: 0,
         });
         setSSHAutoStatus('done');
-        await load(); // recharger les résultats
+        await load();
       } catch (e: any) {
         setSSHAutoStatus('error');
         setError(e.response?.data?.message || 'Erreur SSH automatique.');
       }
     };
 
-    // Délai court pour laisser l'UI s'afficher d'abord
     const timer = setTimeout(runAuto, 800);
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -720,6 +744,12 @@ export const AuditExecution: React.FC<{
     if (filtered.length > 0) filteredCats[cat] = filtered;
   });
 
+  // ✅ FIX PRINCIPAL : readonly = true SEULEMENT si l'audit est clôturé
+  // notStarted → on peut quand même interagir (les saves API sont bloqués côté CritereRow si auditId null)
+  // isActive → on peut interagir et sauvegarder
+  // isClosed → readonly total
+  const globalReadonly = isClosed;
+
   return (
     <div className="space-y-5">
 
@@ -736,7 +766,6 @@ export const AuditExecution: React.FC<{
               <h2 className="text-xl font-display font-black text-slate-900 dark:text-white">
                 {data.checklistName}
               </h2>
-              {/* Badge QR / SSH connecté */}
               {sshInfo?.ip && (
                 <span className="flex items-center gap-1.5 px-2.5 py-1 bg-violet-500/10 text-violet-400 border border-violet-500/20 rounded-full text-[10px] font-bold">
                   <QrCode className="w-3 h-3" />{sshInfo.ip}
@@ -760,6 +789,17 @@ export const AuditExecution: React.FC<{
                 </span>
               )}
             </div>
+
+            {/* ✅ Bannière info si audit pas encore lancé */}
+            {notStarted && (
+              <div className="flex items-start gap-2 p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl mb-3">
+                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-[10px] text-amber-400/80 leading-relaxed">
+                  L'audit n'est pas encore lancé. Vous pouvez <span className="font-bold">prévisualiser les critères</span>.
+                  Cliquez <span className="font-bold">Lancer l'audit</span> pour commencer à enregistrer les réponses.
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
               <div className="flex items-center gap-2 px-3 py-2 bg-slate-50 dark:bg-white/3 rounded-xl">
@@ -848,7 +888,7 @@ export const AuditExecution: React.FC<{
         </div>
       </div>
 
-      {/* Bannière SSH auto en cours */}
+      {/* Bannières SSH auto */}
       <AnimatePresence>
         {sshAutoStatus === 'running' && (
           <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
@@ -890,7 +930,6 @@ export const AuditExecution: React.FC<{
             </button>
           </motion.div>
         )}
-        {/* Résultat SSH global manuel */}
         {sshRunResult && sshAutoStatus === 'idle' && (
           <motion.div initial={{ opacity:0, y:-10 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
             className="flex items-center gap-4 p-4 bg-violet-500/10 border border-violet-500/20 rounded-2xl">
@@ -908,11 +947,11 @@ export const AuditExecution: React.FC<{
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
-          { label: 'Critères',    value: data.totalCriteres,                       color: 'text-slate-300' },
-          { label: 'Répondus',    value: `${data.answered}/${data.totalCriteres}`, color: 'text-primary' },
-          { label: '✓ Conformes', value: data.checksOk,                            color: 'text-emerald-400' },
-          { label: '✗ Non conf.', value: data.checksNok,                           color: 'text-rose-400' },
-          { label: '⚡ SSH',       value: `${sshAnswered}/${sshCount}`,             color: 'text-violet-400' },
+          { label: 'Critères',    value: data.totalCriteres,                        color: 'text-slate-300' },
+          { label: 'Répondus',    value: `${data.answered}/${data.totalCriteres}`,  color: 'text-primary' },
+          { label: '✓ Conformes', value: data.checksOk,                             color: 'text-emerald-400' },
+          { label: '✗ Non conf.', value: data.checksNok,                            color: 'text-rose-400' },
+          { label: '⚡ SSH',       value: `${sshAnswered}/${sshCount}`,              color: 'text-violet-400' },
         ].map((k, i) => (
           <div key={i} className="bg-white dark:bg-dark-surface border border-slate-100 dark:border-white/5 rounded-2xl p-4 text-center">
             <div className={cn('text-xl font-black font-display', k.color)}>{k.value}</div>
@@ -1003,12 +1042,12 @@ export const AuditExecution: React.FC<{
                   <CritereRow
                     key={c.id}
                     critere={c}
-                    auditId={data.auditId!}
+                    auditId={data.auditId}   // ✅ peut être null — géré dans CritereRow
                     sshInfo={sshInfo}
                     auditeurs={auditeurs}
                     onUpdate={handleUpdate}
                     onActionAdded={load}
-                    readonly={!isActive || isClosed}
+                    readonly={globalReadonly} // ✅ readonly = true SEULEMENT si clôturé
                   />
                 ))}
               </div>
@@ -1080,3 +1119,4 @@ export const AuditExecution: React.FC<{
     </div>
   );
 };
+

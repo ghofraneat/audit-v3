@@ -40,11 +40,18 @@ interface MyAudit {
   nbSsh: number;
 }
 
-// ✅ PATCH 1 — Interface SshInfo pour transmettre les infos QR à AuditExecution
 interface SshInfo {
   ip: string;
   user?: string;
   password?: string;
+}
+
+interface QRData {
+  ip: string;
+  type?: string;
+  user?: string;
+  token?: string;
+  planifId?: number;
 }
 
 const TYPE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
@@ -70,7 +77,7 @@ const STATUT_CFG: Record<string, { dot: string; bg: string; text: string; label:
 const getSC = (s: string) => STATUT_CFG[s] || STATUT_CFG['Planifié'];
 
 // ══════════════════════════════════════════════════════════════
-//  HELPER — vérifier si un audit est lançable aujourd'hui
+//  HELPERS
 // ══════════════════════════════════════════════════════════════
 function isAuditToday(dateStr: string): boolean {
   if (!dateStr) return false;
@@ -95,16 +102,168 @@ function getLaunchBlockReason(dateStr: string): string {
 }
 
 // ══════════════════════════════════════════════════════════════
+//  ✅ NOUVEAU : LAUNCH MODE MODAL — Direct ou SSH
+// ══════════════════════════════════════════════════════════════
+const LaunchModeModal: React.FC<{
+  audit: MyAudit;
+  onClose: () => void;
+  onDirect: () => void;
+  onSSH: () => void;
+}> = ({ audit, onClose, onDirect, onSSH }) => {
+  const [mode, setMode] = useState<'direct' | 'ssh'>('direct');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
+      >
+        {/* Header */}
+        <div className="px-6 py-5 border-b border-slate-100 dark:border-white/8 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+              <Play className="w-4 h-4 text-emerald-500" />
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">Lancer l'audit</h3>
+              <p className="text-[10px] text-slate-400">{audit.equipement} — {audit.zone}</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/8 rounded-xl transition-all">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {/* Info banner */}
+          <div className="flex items-start gap-2 p-3 bg-indigo-500/5 border border-indigo-500/15 rounded-xl">
+            <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Choisissez le mode de lancement.{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-300">Sans SSH</span> : checklist manuelle sur place.{' '}
+              <span className="font-bold text-slate-700 dark:text-slate-300">Avec SSH</span> : inspection automatique de la machine cible.
+            </p>
+          </div>
+
+          {/* Mode cards */}
+          <div className="grid grid-cols-2 gap-3">
+            {/* Direct */}
+            <button
+              onClick={() => setMode('direct')}
+              className={cn(
+                'p-4 rounded-2xl border-2 text-left transition-all',
+                mode === 'direct'
+                  ? 'bg-emerald-500/10 border-emerald-500/60'
+                  : 'bg-slate-50 dark:bg-white/3 border-slate-200 dark:border-white/10 hover:border-emerald-500/30'
+              )}
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center">
+                  <Play className="w-5 h-5 text-emerald-500" />
+                </div>
+                <div className={cn(
+                  'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all shrink-0',
+                  mode === 'direct' ? 'bg-emerald-500 border-emerald-500' : 'border-slate-300 dark:border-white/20'
+                )}>
+                  {mode === 'direct' && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                </div>
+              </div>
+              <div className={cn('text-xs font-black mb-1 transition-colors', mode === 'direct' ? 'text-emerald-500' : 'text-slate-700 dark:text-slate-300')}>
+                Sans SSH
+              </div>
+              <div className="text-[9px] text-slate-400 leading-relaxed mb-2">
+                Audit manuel — remplissez la checklist manuellement
+              </div>
+              <span className={cn(
+                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8px] font-black border',
+                mode === 'direct'
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-500'
+                  : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400'
+              )}>
+                ⚡ RAPIDE
+              </span>
+            </button>
+
+            {/* SSH */}
+            <button
+              onClick={() => setMode('ssh')}
+              className={cn(
+                'p-4 rounded-2xl border-2 text-left transition-all',
+                mode === 'ssh'
+                  ? 'bg-violet-500/10 border-violet-500/60'
+                  : 'bg-slate-50 dark:bg-white/3 border-slate-200 dark:border-white/10 hover:border-violet-500/30'
+              )}
+            >
+              <div className="flex items-start justify-between mb-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-500/15 flex items-center justify-center">
+                  <Terminal className="w-5 h-5 text-violet-500" />
+                </div>
+                <div className={cn(
+                  'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all shrink-0',
+                  mode === 'ssh' ? 'bg-violet-500 border-violet-500' : 'border-slate-300 dark:border-white/20'
+                )}>
+                  {mode === 'ssh' && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                </div>
+              </div>
+              <div className={cn('text-xs font-black mb-1 transition-colors', mode === 'ssh' ? 'text-violet-500' : 'text-slate-700 dark:text-slate-300')}>
+                Avec SSH
+              </div>
+              <div className="text-[9px] text-slate-400 leading-relaxed mb-2">
+                Connexion à la machine pour inspection automatique
+              </div>
+              <span className={cn(
+                'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[8px] font-black border',
+                mode === 'ssh'
+                  ? 'bg-violet-500/15 border-violet-500/30 text-violet-500'
+                  : 'bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10 text-slate-400'
+              )}>
+                🔌 AUTOMATIQUE
+              </span>
+            </button>
+          </div>
+
+          {/* SSH déjà configuré */}
+          {mode === 'ssh' && audit.sshHost && (
+            <div className="flex items-center gap-2 p-3 bg-emerald-500/5 border border-emerald-500/15 rounded-xl">
+              <Wifi className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <p className="text-[10px] text-emerald-500 font-bold">
+                IP déjà configurée : <span className="font-mono">{audit.sshHost}</span>
+              </p>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="flex gap-3 pt-1">
+            <button
+              onClick={onClose}
+              className="flex-1 py-2.5 bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-500 dark:text-slate-400 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-white/8 transition-all"
+            >
+              Annuler
+            </button>
+            <button
+              onClick={() => { mode === 'direct' ? onDirect() : onSSH(); }}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-white shadow-md transition-all hover:opacity-90',
+                mode === 'direct' ? 'bg-emerald-500 shadow-emerald-500/20' : 'bg-violet-500 shadow-violet-500/20'
+              )}
+            >
+              {mode === 'direct'
+                ? <><Play className="w-3.5 h-3.5" />Lancer directement</>
+                : <><Terminal className="w-3.5 h-3.5" />Configurer SSH & Lancer</>
+              }
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+// ══════════════════════════════════════════════════════════════
 //  QR SCANNER MODAL
 // ══════════════════════════════════════════════════════════════
-interface QRData {
-  ip: string;
-  type?: string;
-  user?: string;
-  token?: string;
-  planifId?: number;
-}
-
 const QRScannerModal: React.FC<{
   onScanned: (data: QRData) => void;
   onClose: () => void;
@@ -149,9 +308,9 @@ const QRScannerModal: React.FC<{
         const isHTTP = window.location.protocol === 'http:';
         const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
         if (isHTTP && isLocal) {
-          setErrorMsg("Chrome bloque la caméra sur HTTP. Installez @vitejs/plugin-basic-ssl et accédez via https://localhost:5173, ou saisissez l'IP manuellement.");
+          setErrorMsg("Chrome bloque la caméra sur HTTP. Saisissez l'IP manuellement.");
         } else if (e.name === 'NotAllowedError') {
-          setErrorMsg("Permission caméra refusée. Cliquez sur le cadenas dans la barre d'adresse et autorisez la caméra.");
+          setErrorMsg("Permission caméra refusée. Autorisez la caméra dans le navigateur.");
         } else {
           setErrorMsg('Caméra non accessible : ' + (e.message || e.name));
         }
@@ -206,7 +365,6 @@ const QRScannerModal: React.FC<{
         initial={{ opacity:0, scale:0.95, y:16 }}
         animate={{ opacity:1, scale:1, y:0 }}
         exit={{ opacity:0, scale:0.95 }}
-        transition={{ type:'spring', damping:28, stiffness:360 }}
         className="w-full max-w-sm bg-slate-900 rounded-3xl border border-white/10 shadow-2xl overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-white/8 flex items-center justify-between">
@@ -227,7 +385,6 @@ const QRScannerModal: React.FC<{
           </button>
         </div>
 
-        {/* Mode caméra */}
         {status !== 'manual' && (
           <div className="relative aspect-square bg-black overflow-hidden">
             <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
@@ -284,13 +441,12 @@ const QRScannerModal: React.FC<{
           </div>
         )}
 
-        {/* Mode saisie manuelle */}
         {status === 'manual' && (
           <div className="p-6 space-y-4">
             <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
               <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[10px] text-amber-300 leading-relaxed">
-                Saisissez l'IP SSH de la machine. Pour éviter cette étape, collez un QR code JSON sur chaque machine.
+                Saisissez l'IP SSH de la machine cible.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -322,7 +478,7 @@ const QRScannerModal: React.FC<{
           <div className="px-6 py-4 flex items-start gap-3">
             <Info className="w-4 h-4 text-white/30 shrink-0 mt-0.5" />
             <p className="text-[10px] text-white/30 leading-relaxed">
-              Le QR code de chaque machine contient son adresse IP SSH. Format : texte brut <span className="font-mono">192.168.x.x</span> ou JSON <span className="font-mono">{"{'ip':'...','user':'...'}"}</span>
+              Format QR : texte brut <span className="font-mono">192.168.x.x</span> ou JSON <span className="font-mono">{'{"ip":"...","user":"..."}'}</span>
             </p>
           </div>
         )}
@@ -339,7 +495,6 @@ const SSHConnectModal: React.FC<{
   audit: MyAudit;
   qrData: QRData | null;
   onClose: () => void;
-  // ✅ PATCH 2 — onConnected retourne sshInfo au lieu de void
   onConnected: (sshInfo: SshInfo) => void;
 }> = ({ audit, qrData, onClose, onConnected }) => {
   const [ip,       setIp]       = useState(qrData?.ip || audit.sshHost || '');
@@ -348,7 +503,7 @@ const SSHConnectModal: React.FC<{
   const [testing,  setTesting]  = useState(false);
   const [result,   setResult]   = useState<{ success: boolean; output: string; elapsed: number } | null>(null);
 
-  // Auto-confirm si QR contient déjà l'IP
+  // Auto-confirm si QR contient l'IP
   const autoConfirm = !!(qrData?.ip);
   useEffect(() => {
     if (autoConfirm) {
@@ -400,7 +555,6 @@ const SSHConnectModal: React.FC<{
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
       <motion.div
         initial={{ opacity:0, scale:0.96, y:12 }} animate={{ opacity:1, scale:1, y:0 }} exit={{ opacity:0, scale:0.96 }}
-        transition={{ type:'spring', damping:28, stiffness:360 }}
         className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden"
       >
         <div className="px-6 py-5 border-b border-slate-100 dark:border-white/8 flex items-center justify-between">
@@ -418,21 +572,22 @@ const SSHConnectModal: React.FC<{
           </button>
         </div>
         <div className="p-6 space-y-4">
+          {/* Statut IP */}
+          <div className={cn('flex items-center gap-2 p-3 rounded-xl border text-[11px] font-bold',
+            ip ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-500' : 'bg-amber-500/5 border-amber-500/15 text-amber-400')}>
+            {ip ? <Wifi className="w-4 h-4 shrink-0" /> : <WifiOff className="w-4 h-4 shrink-0" />}
+            {ip ? `SSH prêt — ${ip}` : "Aucune IP configurée — saisissez l'adresse de la machine"}
+          </div>
           {qrData && (
             <div className="flex items-center gap-2 p-3 bg-violet-500/5 border border-violet-500/15 rounded-xl">
               <QrCode className="w-4 h-4 text-violet-400 shrink-0" />
-              <span className="text-[11px] font-bold text-violet-400">QR scanné — IP détectée : {qrData.ip}</span>
-            </div>
-          )}
-          {!qrData && !audit.sshHost && (
-            <div className="flex items-center gap-2 p-3 bg-amber-500/5 border border-amber-500/15 rounded-xl">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-[11px] text-amber-400">Aucune IP détectée. Saisissez l'adresse manuellement.</span>
+              <span className="text-[11px] font-bold text-violet-400">QR scanné — IP : {qrData.ip}</span>
             </div>
           )}
           <div className="space-y-1.5">
             <label className={cn(label, 'text-slate-400')}>Adresse IP machine</label>
-            <input value={ip} onChange={e => setIp(e.target.value)} placeholder="10.0.0.41" className={inputCls} />
+            <input value={ip} onChange={e => setIp(e.target.value)} placeholder="192.168.1.50"
+              className={cn(inputCls, 'font-mono')} />
           </div>
           <div className="space-y-1.5">
             <label className={cn(label, 'text-slate-400')}>Utilisateur SSH</label>
@@ -443,7 +598,8 @@ const SSHConnectModal: React.FC<{
             <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" className={inputCls} />
           </div>
           {result && (
-            <div className={cn('p-3 rounded-xl border font-mono text-[11px]', result.success ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400' : 'bg-rose-500/5 border-rose-500/20 text-rose-400')}>
+            <div className={cn('p-3 rounded-xl border font-mono text-[11px]',
+              result.success ? 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400' : 'bg-rose-500/5 border-rose-500/20 text-rose-400')}>
               <div className="flex items-center gap-2 mb-1 font-bold font-sans text-[10px]">
                 {result.success ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
                 {result.success ? `Connexion réussie (${result.elapsed}ms)` : 'Connexion échouée'}
@@ -457,19 +613,11 @@ const SSHConnectModal: React.FC<{
               {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
               Tester la connexion
             </button>
-            {result?.success && (
-              <button onClick={handleConfirm}
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-primary text-white rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:opacity-90 transition-all">
-                <CheckCircle2 className="w-3.5 h-3.5" />Confirmer et lancer
-              </button>
-            )}
-          </div>
-          {!result?.success && ip && (
-            <button onClick={handleConfirm}
-              className="w-full py-2.5 border border-slate-200 dark:border-white/10 text-slate-500 rounded-xl text-xs font-bold hover:bg-slate-50 dark:hover:bg-white/5 transition-all">
-              Lancer sans test SSH
+            <button onClick={handleConfirm} disabled={!ip}
+              className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-primary text-white rounded-xl text-xs font-bold shadow-md shadow-primary/20 hover:opacity-90 transition-all disabled:opacity-50">
+              <CheckCircle2 className="w-3.5 h-3.5" />Confirmer & Lancer
             </button>
-          )}
+          </div>
           <p className="text-[9px] text-slate-400 text-center">Vous pouvez confirmer sans tester si l'IP est correcte</p>
         </div>
       </motion.div>
@@ -510,10 +658,10 @@ const BlockedLaunchTooltip: React.FC<{ reason: string; children: React.ReactNode
 // ══════════════════════════════════════════════════════════════
 const AuditRow: React.FC<{
   audit: MyAudit;
-  onLaunch: (a: MyAudit) => void;
-  onView:   (a: MyAudit) => void;
-  onScan:   (a: MyAudit) => void;
-}> = ({ audit: a, onLaunch, onView, onScan }) => {
+  onLaunchClick: (a: MyAudit) => void;
+  onView:        (a: MyAudit) => void;
+  onScan:        (a: MyAudit) => void;
+}> = ({ audit: a, onLaunchClick, onView, onScan }) => {
   const tc      = getTC(a.typeAudit);
   const sc      = getSC(a.auditStatut || a.statut);
   const cloture = (a.auditStatut || a.statut) === 'CLOTURE' || (a.auditStatut || a.statut) === 'TERMINE';
@@ -574,23 +722,25 @@ const AuditRow: React.FC<{
       </td>
       <td className="px-5 py-4" onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
+          {/* ✅ Bouton QR — uniquement pour planifié lançable aujourd'hui */}
           {planifie && (
             canLaunchToday ? (
               <button onClick={() => onScan(a)} title="Scanner QR machine"
                 className="flex items-center gap-1 px-2.5 py-1.5 bg-violet-500/10 border border-violet-500/20 text-violet-500 rounded-xl text-[9px] font-black hover:bg-violet-500/20 transition-all">
-                <QrCode className="w-3.5 h-3.5" />Scan
+                <QrCode className="w-3.5 h-3.5" />SSH
               </button>
             ) : (
               <BlockedLaunchTooltip reason={blockReason}>
                 <button disabled className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-300 dark:text-slate-600 rounded-xl text-[9px] font-black cursor-not-allowed">
-                  <QrCode className="w-3.5 h-3.5" />Scan
+                  <QrCode className="w-3.5 h-3.5" />SSH
                 </button>
               </BlockedLaunchTooltip>
             )
           )}
+          {/* ✅ Bouton Lancer — ouvre LaunchModeModal */}
           {planifie && (
             canLaunchToday ? (
-              <button onClick={() => onLaunch(a)} title="Lancer l'audit"
+              <button onClick={() => onLaunchClick(a)} title="Lancer l'audit"
                 className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 rounded-xl text-[9px] font-black hover:bg-emerald-500/20 transition-all">
                 <Play className="w-3.5 h-3.5" />Lancer
               </button>
@@ -623,10 +773,10 @@ const AuditRow: React.FC<{
 // ══════════════════════════════════════════════════════════════
 const KanbanAudits: React.FC<{
   audits: MyAudit[];
-  onLaunch: (a: MyAudit) => void;
+  onLaunchClick: (a: MyAudit) => void;
   onView: (a: MyAudit) => void;
   onScan: (a: MyAudit) => void;
-}> = ({ audits, onLaunch, onView, onScan }) => {
+}> = ({ audits, onLaunchClick, onView, onScan }) => {
   const cols = [
     { key:'planifie', label:'Planifié', color:'bg-amber-400',  filter:(a:MyAudit) => !a.auditStatut || a.statut==='PLANIFIE' || a.statut==='Planifié' },
     { key:'en_cours', label:'En cours', color:'bg-primary',    filter:(a:MyAudit) => a.auditStatut==='EN_COURS'||a.statut==='EN_COURS'||a.statut==='En cours' },
@@ -679,10 +829,11 @@ const KanbanAudits: React.FC<{
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-mono text-slate-400">{a.date}</span>
                       <div className="flex gap-1" onClick={e => e.stopPropagation()}>
+                        {/* ✅ Bouton SSH/QR dans kanban */}
                         {planifie && (
                           canLaunch ? (
                             <button onClick={() => onScan(a)}
-                              className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500 hover:bg-violet-500/20 transition-all" title="Scanner QR">
+                              className="p-1.5 rounded-lg bg-violet-500/10 text-violet-500 hover:bg-violet-500/20 transition-all" title="Scanner QR SSH">
                               <QrCode className="w-3 h-3" />
                             </button>
                           ) : (
@@ -693,8 +844,9 @@ const KanbanAudits: React.FC<{
                             </BlockedLaunchTooltip>
                           )
                         )}
+                        {/* ✅ Bouton Lancer → LaunchModeModal dans kanban */}
                         {canLaunch || enCours ? (
-                          <button onClick={() => enCours ? onView(a) : onLaunch(a)}
+                          <button onClick={() => enCours ? onView(a) : onLaunchClick(a)}
                             className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 transition-all">
                             <Play className="w-3 h-3" />
                           </button>
@@ -737,14 +889,16 @@ export const MesAudits: React.FC = () => {
   const filterRef = useRef<HTMLDivElement>(null);
 
   const [selectedPlanifId, setSelectedPlanifId] = useState<number | null>(null);
-  // ✅ PATCH 3 — état pour stocker les infos SSH du QR
-  const [activeSshInfo, setActiveSshInfo] = useState<SshInfo | null>(null);
+  const [activeSshInfo,    setActiveSshInfo]    = useState<SshInfo | null>(null);
 
-  const [showQR,       setShowQR]       = useState(false);
-  const [scanTarget,   setScanTarget]   = useState<MyAudit | null>(null);
-  const [qrData,       setQrData]       = useState<QRData | null>(null);
-  const [showSSHModal, setShowSSHModal] = useState(false);
-  const [launching,    setLaunching]    = useState<number | null>(null);
+  // ✅ States pour les modals
+  const [showLaunchModal, setShowLaunchModal] = useState(false);
+  const [launchTarget,    setLaunchTarget]    = useState<MyAudit | null>(null);
+  const [showQR,          setShowQR]          = useState(false);
+  const [scanTarget,      setScanTarget]      = useState<MyAudit | null>(null);
+  const [qrData,          setQrData]          = useState<QRData | null>(null);
+  const [showSSHModal,    setShowSSHModal]    = useState(false);
+  const [launching,       setLaunching]       = useState<number | null>(null);
 
   useEffect(() => {
     const h = (e: MouseEvent) => {
@@ -793,8 +947,8 @@ export const MesAudits: React.FC = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  // ✅ PATCH 4 — handleLaunch accepte sshInfo optionnel
-  const handleLaunch = async (a: MyAudit, sshInfo?: SshInfo) => {
+  // ✅ Lance l'audit avec sshInfo optionnel
+  const doLaunch = async (a: MyAudit, sshInfo?: SshInfo) => {
     if (a.auditStatut === 'EN_COURS' || a.auditId) {
       setActiveSshInfo(sshInfo || null);
       setSelectedPlanifId(a.planifId);
@@ -813,6 +967,20 @@ export const MesAudits: React.FC = () => {
     } finally { setLaunching(null); }
   };
 
+  // ✅ Clic "Lancer" → ouvre LaunchModeModal (sauf si déjà EN_COURS)
+  const handleLaunchClick = (a: MyAudit) => {
+    if (a.auditStatut === 'EN_COURS' || a.auditId) {
+      // Audit déjà en cours → accès direct
+      if (a.sshHost) setActiveSshInfo({ ip: a.sshHost, user: 'auditeur' });
+      setSelectedPlanifId(a.planifId);
+      return;
+    }
+    if (!isAuditToday(a.date)) return;
+    setLaunchTarget(a);
+    setShowLaunchModal(true);
+  };
+
+  // ✅ Clic "SSH/Scan" → ouvre QR Scanner puis SSH modal
   const handleScanClick = (a: MyAudit) => {
     if (!isAuditToday(a.date) && a.auditStatut !== 'EN_COURS') return;
     setScanTarget(a); setQrData(null); setShowQR(true);
@@ -822,10 +990,10 @@ export const MesAudits: React.FC = () => {
     setShowQR(false); setQrData(data); setShowSSHModal(true);
   };
 
-  // ✅ PATCH 4 suite — handleSSHConnected reçoit sshInfo et le transmet
   const handleSSHConnected = (sshInfo: SshInfo) => {
     setShowSSHModal(false);
-    if (scanTarget) handleLaunch(scanTarget, sshInfo);
+    const target = scanTarget || launchTarget;
+    if (target) doLaunch(target, sshInfo);
     setScanTarget(null); setQrData(null);
   };
 
@@ -841,7 +1009,6 @@ export const MesAudits: React.FC = () => {
   const activeCount  = audits.filter(a => !(a.auditStatut === 'CLOTURE' || a.auditStatut === 'TERMINE')).length;
   const enCoursCount = audits.filter(a => a.auditStatut === 'EN_COURS').length;
 
-  // ✅ PATCH 4 suite — AuditExecution reçoit sshInfo={activeSshInfo}
   if (selectedPlanifId !== null) {
     return (
       <AuditExecution
@@ -964,6 +1131,7 @@ export const MesAudits: React.FC = () => {
             <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
               Vous ne pouvez lancer un audit <span className="font-bold text-amber-500">que le jour même</span> de sa planification.
               Les audits déjà <span className="font-bold text-primary">en cours</span> restent accessibles à tout moment.
+              Choisissez entre <span className="font-bold text-emerald-500">mode manuel</span> ou <span className="font-bold text-violet-500">SSH automatique</span>.
             </p>
           </div>
         )}
@@ -1004,7 +1172,7 @@ export const MesAudits: React.FC = () => {
                     <tbody>
                       {filtered.map(a => (
                         <AuditRow key={a.id} audit={a}
-                          onLaunch={handleLaunch}
+                          onLaunchClick={handleLaunchClick}
                           onView={a2 => { setActiveSshInfo(null); setSelectedPlanifId(a2.planifId); }}
                           onScan={handleScanClick} />
                       ))}
@@ -1015,7 +1183,7 @@ export const MesAudits: React.FC = () => {
             ) : (
               <motion.div key="kanban" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}>
                 <KanbanAudits audits={filtered}
-                  onLaunch={handleLaunch}
+                  onLaunchClick={handleLaunchClick}
                   onView={a => { setActiveSshInfo(null); setSelectedPlanifId(a.planifId); }}
                   onScan={handleScanClick} />
               </motion.div>
@@ -1024,17 +1192,42 @@ export const MesAudits: React.FC = () => {
         )}
       </div>
 
-      {/* MODALS */}
+      {/* ══ MODALS ══ */}
       <AnimatePresence>
+        {/* ✅ Modal choix du mode de lancement */}
+        {showLaunchModal && launchTarget && (
+          <LaunchModeModal
+            audit={launchTarget}
+            onClose={() => { setShowLaunchModal(false); setLaunchTarget(null); }}
+            onDirect={() => {
+              // Lancement sans SSH
+              setShowLaunchModal(false);
+              doLaunch(launchTarget, undefined);
+              setLaunchTarget(null);
+            }}
+            onSSH={() => {
+              // Passer au modal SSH
+              setShowLaunchModal(false);
+              setScanTarget(launchTarget);
+              setQrData(null);
+              setShowSSHModal(true);
+              setLaunchTarget(null);
+            }}
+          />
+        )}
+
+        {/* Modal QR Scanner */}
         {showQR && (
           <QRScannerModal
             onScanned={handleQRScanned}
             onClose={() => { setShowQR(false); setScanTarget(null); }}
           />
         )}
-        {showSSHModal && scanTarget && (
+
+        {/* Modal SSH Connect */}
+        {showSSHModal && (scanTarget || launchTarget) && (
           <SSHConnectModal
-            audit={scanTarget}
+            audit={(scanTarget || launchTarget)!}
             qrData={qrData}
             onClose={() => { setShowSSHModal(false); setQrData(null); setScanTarget(null); }}
             onConnected={handleSSHConnected}
@@ -1044,3 +1237,4 @@ export const MesAudits: React.FC = () => {
     </div>
   );
 };
+

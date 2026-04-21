@@ -83,7 +83,7 @@ router.get('/', authenticateToken, requireRole('ADMIN', 'MANAGER'), async (req, 
         : `WHERE is_active = true AND role IN ('AUDITEUR', 'MANAGER')`;
 
       const users = await sequelize.query(
-        `SELECT id, name, email, role, is_active, "createdAt"
+        `SELECT id, name, email, role, is_active, created_at
          FROM users ${whereClause}
          ORDER BY CASE role WHEN 'MANAGER' THEN 1 WHEN 'AUDITEUR' THEN 2 ELSE 3 END, name ASC`,
         { replacements: filterRole ? { role: filterRole } : {}, type: QueryTypes.SELECT }

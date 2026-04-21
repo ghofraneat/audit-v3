@@ -4,7 +4,7 @@ import { Sidebar } from '../components/shared/Sidebar';
 import { Topbar } from '../components/shared/Topbar';
 import {
   LayoutDashboard, ClipboardList, Zap, Map, Calendar,
-  BarChart3, Users, Settings, Sparkles, Activity,
+  BarChart3, Users, Settings, Sparkles, Activity, Shield,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChatbotWidget } from '../components/shared/ChatbotWidget';
@@ -25,7 +25,8 @@ export const ManagerLayout: React.FC = () => {
     { label: 'Équipes',            icon: <Users />,           path: '/manager/commentaires'  },
     { label: 'Recommandations IA', icon: <Sparkles />,        path: '/manager/propositions'  },
     { label: 'Performance IA',     icon: <Activity />,        path: '/manager/performance'   },
-    { label: 'Paramètres',         icon: <Settings />,        path: '/manager/settings'      },
+    { label: 'Politiques',         icon: <Shield />,          path: '/manager/politiques'    },
+    { label: 'Paramètres', icon: <Settings />, path: '/manager/settings' },
   ];
 
   const currentTitle = menuItems.find(item => item.path === location.pathname)?.label || 'Dashboard';

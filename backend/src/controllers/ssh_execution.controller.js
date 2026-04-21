@@ -46,14 +46,14 @@ async function getOrCreateSession(auditId, equipementId, overrideHost, overrideU
     if (eq) {
       sshHost    = eq.ssh_host || eq.ip_address;
       sshUser    = eq.ssh_user || 'auditeur';
-      sshPort    = eq.ssh_port || 22;
+      sshPort    = eq.ssh_port || 2222;
       sshKeyPath = eq.ssh_key_path;
     }
   }
 
   sshHost = overrideHost || sshHost;
   sshUser = overrideUser || sshUser || 'auditeur';
-  sshPort = parseInt(overridePort) || parseInt(sshPort) || 22;
+  sshPort = parseInt(overridePort) || parseInt(sshPort) || 2222;
 
   if (!sshHost) {
     throw new Error('Adresse SSH introuvable. Configurez ssh_host sur l\'équipement ou passez host dans le body.');
@@ -233,7 +233,7 @@ const runSSHCritere = async (req, res) => {
           ssh_output      = :sshOutput,
           ssh_verified_at = NOW(),
           mode_saisie     = 'SSH',
-          "updatedAt"     = NOW()
+          updated_at = NOW()
       WHERE audit_id = :auditId AND critere_id = :critereId
     `, {
       replacements: {
@@ -330,7 +330,7 @@ const runSSHAll = async (req, res) => {
             ssh_output      = :sshOutput,
             ssh_verified_at = NOW(),
             mode_saisie     = 'SSH',
-            "updatedAt"     = NOW()
+            updated_at = NOW()
         WHERE audit_id = :auditId AND critere_id = :critereId
       `, {
         replacements: {
@@ -379,7 +379,7 @@ const runSSHAll = async (req, res) => {
 const testSSH = async (req, res) => {
   const { host, port, username, password, equipement_id } = req.body;
 
-  let sshHost = host, sshUser = username, sshPort = parseInt(port) || 22, sshKeyPath = null;
+  let sshHost = host, sshUser = username, sshPort = parseInt(port) || 2222, sshKeyPath = null;
 
   if (equipement_id) {
     try {
@@ -390,7 +390,7 @@ const testSSH = async (req, res) => {
       if (eq) {
         sshHost    = host     || eq.ssh_host || eq.ip_address;
         sshUser    = username || eq.ssh_user || 'auditeur';
-        sshPort    = port     || eq.ssh_port || 22;
+        sshPort    = port     || eq.ssh_port || 2222;
         sshKeyPath = eq.ssh_key_path;
       }
     } catch {}
@@ -464,3 +464,5 @@ const closeSSHSession = async (auditId) => {
 };
 
 module.exports = { runSSHCritere, runSSHAll, testSSH, getSSHSessions, closeSSHSession };
+
+

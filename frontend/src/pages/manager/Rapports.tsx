@@ -104,7 +104,7 @@ function exportToPDF(rapport: any) {
   const rapportId = rapport?.id;
   if (rapportId) {
     const token = localStorage.getItem('token') || sessionStorage.getItem('token') || '';
-    const apiBase = (import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api';
+    const apiBase = (import.meta as any).env?.VITE_API_URL || '/api';
     // Try /rapports/:id/pdf
     const pdfUrl = `${apiBase}/rapports/${rapportId}/pdf`;
     const link = document.createElement('a');
@@ -340,7 +340,7 @@ const RapportDetailView: React.FC<{ auditId: number; onBack: () => void }> = ({ 
     try {
       // Try API endpoint first
       const rapportId = detail.rapport.id;
-      const apiBase = (import.meta as any).env?.VITE_API_URL || 'http://localhost:4000/api';
+      const apiBase = (import.meta as any).env?.VITE_API_URL || '/api';
       const pdfEndpoint = `${apiBase}/rapports/${rapportId}/pdf`;
 
       const response = await fetch(pdfEndpoint, {
@@ -1430,3 +1430,5 @@ export const Rapports: React.FC = () => {
     </div>
   );
 };
+
+
